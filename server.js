@@ -12,7 +12,7 @@ const fails={};
 const HF_REPO=process.env.HF_DATA_REPO,HF_TOK=process.env.HF_TOKEN;let dirty=false,pushing=false;
 async function push(){if(!HF_REPO||!HF_TOK||pushing||!dirty)return;pushing=true;dirty=false;const snap=path.join(DIR,'snap.db');
   try{try{fs.unlinkSync(snap)}catch(e){}C.db.exec("VACUUM INTO '"+snap.replace(/'/g,"''")+"'");
-    const nd=JSON.stringify({key:'header',value:{summary:'nizami db'}})+'\n'+JSON.stringify({key:'file',value:{path:'nizami.db',encoding:'base64',content:fs.readFileSync(snap).toString('base64')}});
+    const nd=JSON.stringify({key:'header',value:{summary:'nizami db'}})+'\n'+JSON.stringify({key:'file',value:{path:'nizami-db.b64.txt',encoding:'base64',content:Buffer.from(fs.readFileSync(snap).toString('base64')).toString('base64')}});
     const r=await fetch('https://huggingface.co/api/datasets/'+HF_REPO+'/commit/main',{method:'POST',headers:{authorization:'Bearer '+HF_TOK,'content-type':'application/x-ndjson'},body:nd});
     if(!r.ok){console.log('hf push',r.status,(await r.text()).slice(0,200));dirty=true}else console.log('hf push ok')}catch(e){console.log('hf push fail',e.message);dirty=true}finally{pushing=false}}
 setInterval(push,15000);
