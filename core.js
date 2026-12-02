@@ -230,5 +230,24 @@ function make(file){
     return q(`SELECT us.id,us.name,us.role,COALESCE(c.pct,0) pct,COALESCE(SUM(s.total),0) sales,COUNT(s.id) invoices
       FROM users us LEFT JOIN sales s ON s.user_id=us.id AND s.ts>=? AND s.ts<? AND s.total>0 LEFT JOIN comm c ON c.user_id=us.id
       WHERE us.active=1 GROUP BY us.id ORDER BY sales DESC`,month+'-01',month+'-32').map(r=>({...r,due:Math.round(r.sales*r.pct/100*100)/100}))};
+  // ---------- cash drawer (تقفيل اليوم) ----------
+  api.currentShift=(u,{location})=>{location=location||u.location_id;return one("SELECT * FROM shifts WHERE location_id=? AND status='open' ORDER BY opened_at DESC LIMIT 1",location)||null};
+  const shiftTotals=(s)=>{const cash=one("SELECT COALESCE(SUM(CASE WHEN pay='cash' THEN paid WHEN pay='credit' THEN paid ELSE 0 END),0) c,COUNT(*) n,COALESCE(SUM(total),0) t FROM sales WHERE location_id=? AND ts>=? AND ts<=? AND total>0",s.location_id,s.opened_at,s.closed_at||now());
+    const ret=one("SELECT COALESCE(SUM(total),0) t,COUNT(*) n FROM sales WHERE location_id=? AND ts>=? AND ts<=? AND total<0",s.location_id,s.opened_at,s.closed_at||now());
+    const cpay=one("SELECT COALESCE(SUM(amount),0) c FROM cust_txn WHERE kind='payment' AND method='cash' AND location_id=? AND ts>=? AND ts<=?",s.location_id,s.opened_at,s.closed_at||now());
+    const exp=one("SELECT COALESCE(SUM(amount),0) e FROM expenses WHERE location_id=? AND ts>=? AND ts<=?",s.location_id,s.opened_at,s.closed_at||now());
+    return{sales_cash:cash.c,invoices:cash.n,sales_total:cash.t,returns_total:ret.t,returns_n:ret.n,cust_payments:cpay.c,expenses:exp.e,expected:Math.round((s.opening+cash.c+cpay.c-exp.e)*100)/100}};
+  api.openShift=(u,{location,opening})=>tx(()=>{location=location||u.location_id;loc(location);if(!canSee(u,location))err('مش مسموح بالفرع ده');
+    if(api.currentShift(u,{location}))err('في وردية مفتوحة للفرع ده');const o=+opening||0;if(o<0)err('العهدة غلط');
+    const id=uid();run("INSERT INTO shifts(id,location_id,user_id,opened_at,opening) VALUES(?,?,?,?,?)",id,location,u.id,now(),o);log(u,'فتح وردية',location+' عهدة '+o);return{id}});
+  api.closeShift=(u,{location,counted})=>tx(()=>{location=location||u.location_id;const s=api.currentShift(u,{location});if(!s)err('مفيش وردية مفتوحة');
+    const c=+counted;if(!(c>=0))err('العدّ غلط');const t=shiftTotals({...s,closed_at:now()});
+    run("UPDATE shifts SET closed_at=?,counted=?,expected=?,diff=?,status='closed' WHERE id=?",now(),c,t.expected,Math.round((c-t.expected)*100)/100,s.id);
+    log(u,'تقفيل وردية',location+' فرق '+(c-t.expected));return{id:s.id,ok:1}});
+  api.shiftX=(u,{location})=>{location=location||u.location_id;const s=api.currentShift(u,{location});if(!s)err('مفيش وردية مفتوحة');const t=shiftTotals(s);
+    if(u.role==='cashier')return{opened_at:s.opened_at,invoices:t.invoices,returns_n:t.returns_n};
+    return{opened_at:s.opened_at,opening:s.opening,...t}};
+  api.shifts=(u,{location,limit})=>{need(u,'manager');let w='1=1';const a=[];if(u.role!=='owner'&&u.location_id){w+=' AND s.location_id=?';a.push(u.location_id)}if(location){w+=' AND s.location_id=?';a.push(location)}
+    return q(`SELECT s.*,us.name user,l.name loc FROM shifts s LEFT JOIN users us ON us.id=s.user_id LEFT JOIN locations l ON l.id=s.location_id WHERE ${w} ORDER BY s.opened_at DESC LIMIT ?`,...a,+(limit||100)).map(s=>s.status==='open'?{...s,...shiftTotals(s),counted:undefined,diff:undefined}:s)};
   return api}
 module.exports={make,UErr,hash,uid};
