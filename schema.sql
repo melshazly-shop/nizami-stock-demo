@@ -16,3 +16,7 @@ CREATE TABLE audit(id INTEGER PRIMARY KEY AUTOINCREMENT,ts TEXT,user_id TEXT,act
 -- stage 2 (not built yet): supplier_invoices, supplier_payments, cash_journal, expenses
 -- stage 3: employees, attendance, payroll_items
 CREATE TABLE receipts(id TEXT PRIMARY KEY,no INT,ts TEXT,location_id TEXT,supplier_id TEXT,user_id TEXT,note TEXT);
+
+CREATE TABLE supplier_txn(id TEXT PRIMARY KEY,ts TEXT,supplier_id TEXT,kind TEXT CHECK(kind IN('invoice','payment','credit')),amount REAL,ref TEXT,note TEXT,method TEXT,user_id TEXT,location_id TEXT);
+CREATE INDEX st_sup ON supplier_txn(supplier_id,ts);
+CREATE TABLE expenses(id TEXT PRIMARY KEY,ts TEXT,location_id TEXT,category TEXT,amount REAL,note TEXT,user_id TEXT);
