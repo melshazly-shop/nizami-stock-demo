@@ -93,6 +93,10 @@ function make(file){
     for(const [id,n,t] of [['w0','المخزن الرئيسي','warehouse'],['b1','الفرع الأول','branch'],['b2','الفرع الثاني','branch']])run('INSERT OR IGNORE INTO locations(id,name,type) VALUES(?,?,?)',id,n,t);
     for(const [id,n,r,l] of [['u1','صاحب المحل','owner',null],['u2','مدير فرع 1','manager','b1'],['u3','كاشير 1','cashier','b1']])run('INSERT OR IGNORE INTO users(id,username,name,role,pin_hash,location_id) VALUES(?,?,?,?,?,?)',id,['owner','manager','cashier'][+id[1]-1],n,r,hash('1234'),l);
     run("INSERT OR IGNORE INTO suppliers(id,name,kind) VALUES('s1','مصنع النيل','factory'),('s2','مكتب الأمل للتوريد','office')");
+    {const EM=[['e1','سلمى أحمد','101','b1','بائعة',3500],['e2','هدى محمود','102','b1','كاشير',3200],['e3','نور علي','201','b2','بائعة',3300]];
+     for(const [id,n,cd,l,j,s] of EM)run('INSERT OR IGNORE INTO employees(id,name,code,location_id,job,salary,hire_date,active) VALUES(?,?,?,?,?,?,?,1)',id,n,cd,l,j,s,'2026-01-01');
+     const td=new Date();for(let d=1;d<=td.getDate();d++){const dt=new Date(td.getFullYear(),td.getMonth(),d);if(dt.getDay()===5)continue;const ds=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+       EM.forEach(([id],i)=>{if((d*7+i*3)%11===0)return;const mi=(d*5+i*7)%40;run('INSERT OR IGNORE INTO attendance(emp_id,date,in_time,out_time,punches) VALUES(?,?,?,?,2)',id,ds,(mi>30?'10:'+String(mi-30).padStart(2,'0'):'09:'+String(50+(mi%10)).padStart(2,'0')),'18:'+String(mi%30).padStart(2,'0'),)})}}
     const d0=Date.now();const T=(n)=>new Date(d0-n*864e5).toISOString();
     run("INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,method) VALUES('d1',?,'s1','invoice',18500,'فاتورة 1021','','') ,('d2',?,'s1','payment',10000,'دفعة','','cash'),('d3',?,'s2','invoice',7200,'فاتورة 88','',''),('d4',?,'s2','payment',2000,'دفعة','','wallet'),('d5',?,'s1','credit',900,'مرتجع','ديفو','')",T(20),T(12),T(9),T(5),T(3));
     const demo=[['بلوزة قطن','بلوزات',90,150,'s1',['S','M','L'],['أبيض','أسود']],['فستان سهرة','فساتين',400,790,'s2',['M','L'],['أحمر','أزرق']],['بنطلون جينز','بناطيل',200,390,'s1',['38','40','42'],['أزرق']]];
@@ -163,5 +167,31 @@ function make(file){
       run('UPDATE users SET username=?,name=?,role=?,location_id=?,active=? WHERE id=?',username,name,role,loc_,active===0?0:1,id);if(pin)run('UPDATE users SET pin_hash=? WHERE id=?',hash(String(pin)),id);if(active===0)run('DELETE FROM sessions WHERE user_id=?',id)}
     else{if(!pin)err('اكتب الرقم السري');if(one('SELECT 1 x FROM users WHERE username=?',username))err('اسم الدخول مستخدم');run('INSERT INTO users(id,username,name,role,pin_hash,location_id,active) VALUES(?,?,?,?,?,?,1)',uid(),username,name,role,hash(String(pin)),loc_)}
     log(u,'مستخدم',username+' '+role);return{ok:1}});
+  // ---- stage 3: staff / attendance / payroll (owner) ----
+  api.listEmployees=(u)=>{need(u,'owner');return q('SELECT id,name,code,location_id,job,salary,hire_date,active FROM employees ORDER BY active DESC,name')};
+  api.saveEmployee=(u,{id,name,code,location_id,job,salary,hire_date,active})=>tx(()=>{need(u,'owner');name=String(name||'').trim();code=String(code||'').trim();if(!name)err('اكتب اسم الموظف');if(!code)err('اكتب رقم البصمة');const sal=+salary;if(!(sal>=0))err('المرتب غلط');
+    if(location_id)loc(location_id);
+    if(id){if(!one('SELECT 1 x FROM employees WHERE id=?',id))err('الموظف غير موجود');if(one('SELECT 1 x FROM employees WHERE code=? AND id<>?',code,id))err('رقم البصمة مستخدم');run('UPDATE employees SET name=?,code=?,location_id=?,job=?,salary=?,hire_date=?,active=? WHERE id=?',name,code,location_id||null,job||'',sal,hire_date||null,active===0?0:1,id)}
+    else{if(one('SELECT 1 x FROM employees WHERE code=?',code))err('رقم البصمة مستخدم');run('INSERT INTO employees(id,name,code,location_id,job,salary,hire_date,active) VALUES(?,?,?,?,?,?,?,1)',uid(),name,code,location_id||null,job||'',sal,hire_date||null)}
+    log(u,'موظف',name);return{ok:1}});
+  api.importPunches=(u,{rows})=>tx(()=>{need(u,'owner');if(!rows||!rows.length)err('الملف فاضي');if(rows.length>20000)err('الملف كبير، قسمه');const byCode={};for(const e of q('SELECT id,code FROM employees'))byCode[e.code]=e.id;
+    const unknown={};let n=0;const agg={};
+    for(const r of rows){const emp=byCode[String(r.code).trim()];if(!emp){unknown[r.code]=1;continue}if(!/^\d{4}-\d{2}-\d{2}$/.test(r.date)||!/^\d{2}:\d{2}/.test(r.time))continue;const k=emp+'|'+r.date,t=r.time.slice(0,5);const a=agg[k]=agg[k]||{emp,date:r.date,mn:t,mx:t,p:0};if(t<a.mn)a.mn=t;if(t>a.mx)a.mx=t;a.p++}
+    for(const a of Object.values(agg)){const o=one('SELECT * FROM attendance WHERE emp_id=? AND date=?',a.emp,a.date);
+      if(o){const mn=o.in_time<a.mn?o.in_time:a.mn,mx=o.out_time>a.mx?o.out_time:a.mx;run('UPDATE attendance SET in_time=?,out_time=?,punches=? WHERE emp_id=? AND date=?',mn,mx,a.p,a.emp,a.date)}
+      else run('INSERT INTO attendance(emp_id,date,in_time,out_time,punches) VALUES(?,?,?,?,?)',a.emp,a.date,a.mn,a.mx,a.p);n++}
+    log(u,'استيراد بصمة',n+' يوم');return{days:n,unknown:Object.keys(unknown)}});
+  api.addPayItem=(u,{emp,month,kind,amount,note})=>tx(()=>{need(u,'owner');if(!one('SELECT 1 x FROM employees WHERE id=?',emp))err('الموظف غير موجود');if(!/^\d{4}-\d{2}$/.test(month))err('الشهر غلط');const a=+amount;if(!(a>0))err('المبلغ غلط');if(!['advance','bonus','penalty'].includes(kind))err('النوع غلط');
+    run('INSERT INTO pay_items(id,emp_id,month,kind,amount,note,ts,user_id) VALUES(?,?,?,?,?,?,?,?)',uid(),emp,month,kind,a,note||'',now(),u.id);log(u,'بند مرتب',kind+' '+a);return{ok:1}});
+  api.payItems=(u,{emp,month})=>{need(u,'owner');return q('SELECT id,kind,amount,note,ts FROM pay_items WHERE emp_id=? AND month=? ORDER BY ts DESC',emp,month)};
+  api.payroll=(u,{month,today})=>{need(u,'owner');if(!/^\d{4}-\d{2}$/.test(month))err('الشهر غلط');const [Y,M]=month.split('-').map(Number),dim=new Date(Y,M,0).getDate();
+    const td=today&&today.slice(0,7)===month?+today.slice(8,10):(today&&today.slice(0,7)<month?0:dim);const off=+(one("SELECT v FROM settings WHERE k='off_day'")||{v:5}).v;const start=(one("SELECT v FROM settings WHERE k='shift_start'")||{v:'10:00'}).v;
+    return q('SELECT * FROM employees ORDER BY active DESC,name').map(e=>{const pad=d=>month+'-'+String(d).padStart(2,'0');
+      let wd=0;for(let d=1;d<=td;d++){const dt=new Date(Y,M-1,d);if(dt.getDay()===off)continue;if(e.hire_date&&pad(d)<e.hire_date)continue;wd++}
+      const at=q('SELECT * FROM attendance WHERE emp_id=? AND date LIKE ?',e.id,month+'-%');const present=at.length;const late=at.filter(a=>a.in_time>start).length;
+      const absent=Math.max(0,wd-present),daily=e.salary/30,ded=Math.round(absent*daily*100)/100;
+      const it=q('SELECT kind,SUM(amount) s FROM pay_items WHERE emp_id=? AND month=? GROUP BY kind',e.id,month);const g=k=>(it.find(x=>x.kind===k)||{s:0}).s;
+      const net=Math.round((e.salary-ded-g('advance')-g('penalty')+g('bonus'))*100)/100;
+      return{id:e.id,name:e.name,code:e.code,job:e.job,location_id:e.location_id,active:e.active,salary:e.salary,workdays:wd,present,late,absent,absent_deduction:ded,advance:g('advance'),penalty:g('penalty'),bonus:g('bonus'),net}})};
   return api}
 module.exports={make,UErr,hash,uid};
