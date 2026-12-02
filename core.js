@@ -153,5 +153,15 @@ function make(file){
     const pay=one("SELECT COALESCE(SUM(amount),0) supplier_paid FROM supplier_txn WHERE kind='payment' AND ts>=? AND ts<?",from||'0',to||'9');
     const bycat=q('SELECT category,SUM(amount) amount FROM expenses WHERE ts>=? AND ts<?'+lw+' GROUP BY category ORDER BY 2 DESC',...a);
     return{revenue:s.revenue,invoices:s.n,cogs:cg.cogs,gross:s.revenue-cg.cogs,expenses:ex.expenses,net:s.revenue-cg.cogs-ex.expenses,supplier_paid:pay.supplier_paid,bycat}};
+  // ---- users management (owner) ----
+  api.listUsers=(u)=>{need(u,'owner');return q('SELECT id,username,name,role,location_id,active FROM users ORDER BY role,name')};
+  api.saveUser=(u,{id,username,name,role,location_id,pin,active})=>tx(()=>{need(u,'owner');name=String(name||'').trim();username=String(username||'').trim().toLowerCase();
+    if(!name||!username)err('اكتب الاسم واسم الدخول');if(!['owner','manager','cashier'].includes(role))err('الدور غلط');if(role!=='owner'&&!location_id)err('اختار الفرع');if(pin!=null&&pin!==''&&!/^\d{4,8}$/.test(String(pin)))err('الرقم السري 4 لـ 8 أرقام');
+    const loc_=role==='owner'?null:location_id;
+    if(id){const o=one('SELECT * FROM users WHERE id=?',id);if(!o)err('المستخدم غير موجود');if(one('SELECT 1 x FROM users WHERE username=? AND id<>?',username,id))err('اسم الدخول مستخدم');
+      if(o.role==='owner'&&(role!=='owner'||active===0)&&one("SELECT COUNT(*) n FROM users WHERE role='owner' AND active=1 AND id<>?",id).n===0)err('لازم يفضل صاحب نشط واحد على الأقل');
+      run('UPDATE users SET username=?,name=?,role=?,location_id=?,active=? WHERE id=?',username,name,role,loc_,active===0?0:1,id);if(pin)run('UPDATE users SET pin_hash=? WHERE id=?',hash(String(pin)),id);if(active===0)run('DELETE FROM sessions WHERE user_id=?',id)}
+    else{if(!pin)err('اكتب الرقم السري');if(one('SELECT 1 x FROM users WHERE username=?',username))err('اسم الدخول مستخدم');run('INSERT INTO users(id,username,name,role,pin_hash,location_id,active) VALUES(?,?,?,?,?,?,1)',uid(),username,name,role,hash(String(pin)),loc_)}
+    log(u,'مستخدم',username+' '+role);return{ok:1}});
   return api}
 module.exports={make,UErr,hash,uid};
