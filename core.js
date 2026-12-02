@@ -104,6 +104,9 @@ function make(file){
     run("INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,method) VALUES('d1',?,'s1','invoice',18500,'فاتورة 1021','','') ,('d2',?,'s1','payment',10000,'دفعة','','cash'),('d3',?,'s2','invoice',7200,'فاتورة 88','',''),('d4',?,'s2','payment',2000,'دفعة','','wallet'),('d5',?,'s1','credit',900,'مرتجع','ديفو','')",T(20),T(12),T(9),T(5),T(3));
     run("INSERT OR IGNORE INTO customers(id,name,phone) VALUES('c1','أم محمد','01011112222'),('c2','مدام سوسن','01033334444'),('c3','أستاذة رانيا','01055556666')");
     run("INSERT INTO cust_txn(id,ts,customer_id,kind,amount,ref,note,method) VALUES('cd1',?,'c1','sale',1180,'','فاتورة رقم 1',''),('cd2',?,'c1','payment',500,'','دفعة','cash'),('cd3',?,'c2','sale',790,'','فاتورة رقم 2',''),('cd4',?,'c2','payment',790,'','تسوية','wallet')",T(8),T(5),T(3),T(1));
+    {const tdm=new Date(),fd=tdm.getFullYear()+'-'+String(tdm.getMonth()+1).padStart(2,'0')+'-01',td2=new Date(tdm.getFullYear(),tdm.getMonth()+1,0),tds=td2.getFullYear()+'-'+String(td2.getMonth()+1).padStart(2,'0')+'-'+String(td2.getDate()).padStart(2,'0');
+     run("INSERT INTO promos(id,name,pct,from_d,to_d,category,active,note) VALUES('pr1','تخفيض الشهر',15,?,?,'بلوزات',1,'')",fd,tds);
+     run("INSERT INTO comm(user_id,pct) VALUES('u3',5) ON CONFLICT(user_id) DO UPDATE SET pct=excluded.pct")}
     const demo=[['بلوزة قطن','بلوزات',90,150,'s1',['S','M','L'],['أبيض','أسود']],['فستان سهرة','فساتين',400,790,'s2',['M','L'],['أحمر','أزرق']],['بنطلون جينز','بناطيل',200,390,'s1',['38','40','42'],['أزرق']]];
     let bc=100000;for(const [n,c,cost,price,sup,sz,cl] of demo){const pid=uid();run('INSERT INTO products(id,name,category,cost,price,supplier_id) VALUES(?,?,?,?,?,?)',pid,n,c,cost,price,sup);
       for(const s of sz)for(const k of cl){const vid=uid();run('INSERT INTO variants(id,product_id,size,color,barcode,min_qty) VALUES(?,?,?,?,?,2)',vid,pid,s,k,String(++bc));
@@ -212,5 +215,20 @@ function make(file){
   api.customerLedger=(u,{customer})=>{need(u,'manager');return q(`SELECT t.id,t.ts,t.kind,t.amount,t.note,t.method,u.name user FROM cust_txn t LEFT JOIN users u ON u.id=t.user_id WHERE t.customer_id=? ORDER BY t.ts DESC LIMIT 300`,customer)};
   api.customerPay=(u,{customer,amount,method,note})=>tx(()=>{need(u,'manager');const c=one('SELECT * FROM customers WHERE id=? AND active=1',customer);if(!c)err('العميل غير موجود');const a=money(amount);
     run('INSERT INTO cust_txn(id,ts,customer_id,kind,amount,ref,note,method,user_id,location_id) VALUES(?,?,?,?,?,?,?,?,?,?)',uid(),now(),customer,'payment',a,'',note||'',method||'cash',u.id,u.location_id||null);log(u,'دفعة من عميل',c.name+' '+a);return{ok:1}});
+  // ---------- promos & commissions ----------
+  api.listPromos=(u)=>{need(u,'manager');return q('SELECT * FROM promos ORDER BY active DESC,to_d DESC')};
+  api.savePromo=(u,{id,name,pct,from_d,to_d,category,active,note})=>tx(()=>{need(u,'manager');name=String(name||'').trim();if(!name)err('اكتب اسم العرض');const p=+pct;if(!(p>0&&p<=90))err('النسبة غلط');
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(from_d||'')||!/^\d{4}-\d{2}-\d{2}$/.test(to_d||''))err('التاريخ غلط');if(to_d<from_d)err('النهاية قبل البداية');category=String(category||'').trim();
+    if(id){if(!one('SELECT 1 x FROM promos WHERE id=?',id))err('العرض غير موجود');run('UPDATE promos SET name=?,pct=?,from_d=?,to_d=?,category=?,active=?,note=? WHERE id=?',name,p,from_d,to_d,category,active?1:0,note||'',id);log(u,'تعديل عرض',name);return{id}}
+    const nid=uid();run('INSERT INTO promos(id,name,pct,from_d,to_d,category,active,note) VALUES(?,?,?,?,?,?,1,?)',nid,name,p,from_d,to_d,category,note||'');log(u,'عرض جديد',name+' '+p+'%');return{id:nid}});
+  api.promoFor=(variantId,date)=>{const v=variant(variantId),p=one('SELECT * FROM products WHERE id=?',v.product_id),d=(date||now()).slice(0,10);
+    const pr=q("SELECT * FROM promos WHERE active=1 AND from_d<=? AND to_d>=? AND (category='' OR category=?)",d,d,p.category);if(!pr.length)return null;
+    const best=pr.reduce((a,x)=>x.pct>a.pct?x:a);return{id:best.id,name:best.name,pct:best.pct,price:Math.round(p.price*(1-best.pct/100)*100)/100}};
+  api.setComm=(u,{user,pct})=>tx(()=>{need(u,'owner');if(!one('SELECT 1 x FROM users WHERE id=?',user))err('المستخدم غير موجود');const p=+pct||0;if(p<0||p>50)err('النسبة غلط');
+    run('INSERT INTO comm(user_id,pct) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET pct=excluded.pct',user,p);log(u,'عمولة بائع',user+' '+p+'%');return{ok:1}});
+  api.commissions=(u,{month})=>{need(u,'owner');if(!/^\d{4}-\d{2}$/.test(month||''))err('الشهر غلط');
+    return q(`SELECT us.id,us.name,us.role,COALESCE(c.pct,0) pct,COALESCE(SUM(s.total),0) sales,COUNT(s.id) invoices
+      FROM users us LEFT JOIN sales s ON s.user_id=us.id AND s.ts>=? AND s.ts<? AND s.total>0 LEFT JOIN comm c ON c.user_id=us.id
+      WHERE us.active=1 GROUP BY us.id ORDER BY sales DESC`,month+'-01',month+'-32').map(r=>({...r,due:Math.round(r.sales*r.pct/100*100)/100}))};
   return api}
 module.exports={make,UErr,hash,uid};
