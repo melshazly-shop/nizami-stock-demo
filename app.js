@@ -53,8 +53,8 @@ function login(a){a.innerHTML='<div class="login"><div class="logo">نظامي �
   if(S.locked)a.insertAdjacentHTML('beforeend','<p style="text-align:center;color:var(--red)">النظام مقفول، محتاج كود تفعيل</p>');
   const go=async()=>{try{const j=await api('/api/login',{username:$('#lu').value.trim(),pin:$('#lp').value});token=j.token;localStorage.ntok=token;await boot()}catch(e){toast(e.message,1)}};$('#lg').onclick=go;$('#lp').onkeydown=e=>{if(e.key==='Enter')go()}}
 const VIEWS={};
-VIEWS.home=m=>{const sc=shortCount();const T=[['pos','◉','البيع'],['stock','▤','المخزون'],['short','⚠','النواقص',sc?sc+' صنف ناقص':''],['xfer','⇄','تحويل'],['recv','⬇','استلام بضاعة'],['items','✎','الأصناف'],['count','☑','جرد'],['sret','↩','مرتجع للمورد'],['rep','◔','التقارير']];
-  const mg=isMgr();m.innerHTML=head('أهلاً '+esc(D.me.name))+'<div class="tiles">'+T.filter(t=>mg||['pos','stock'].includes(t[0])).map(t=>'<div class="tile'+(t[3]?' alert':'')+'" data-v="'+t[0]+'"><span class="ic">'+t[1]+'</span>'+t[2]+(t[3]?'<small>'+t[3]+'</small>':'')+'</div>').join('')+'</div>';
+VIEWS.home=m=>{const sc=shortCount();const T=[['pos','◉','البيع'],['stock','▤','المخزون'],['short','⚠','النواقص',sc?sc+' صنف ناقص':''],['xfer','⇄','تحويل'],['recv','⬇','استلام بضاعة'],['items','✎','الأصناف'],['count','☑','جرد'],['sup','⌂','حسابات الموردين'],['exp','−','المصروفات'],['profit','↗','الأرباح'],['sret','↩','مرتجع للمورد'],['rep','◔','التقارير']];
+  const mg=isMgr();m.innerHTML=head('أهلاً '+esc(D.me.name))+'<div class="tiles">'+T.filter(t=>mg||['pos','stock'].includes(t[0])).filter(t=>isOwner()||!['sup','profit'].includes(t[0])).map(t=>'<div class="tile'+(t[3]?' alert':'')+'" data-v="'+t[0]+'"><span class="ic">'+t[1]+'</span>'+t[2]+(t[3]?'<small>'+t[3]+'</small>':'')+'</div>').join('')+'</div>';
   m.querySelectorAll('[data-v]').forEach(e=>e.onclick=()=>{view=e.dataset.v;render()})};
 // ---------- POS ----------
 const PAYS=[['cash','كاش'],['wallet','محفظة'],['instapay','إنستا باي']];
@@ -172,3 +172,38 @@ function importModal(){modal('<h3>استيراد أصناف من Excel</h3><p cl
     rows=g.slice(1).map(r=>{const o={};map.forEach((k,i)=>{if(k)o[k]=(r[i]||'').trim()});return o});
     $('#pv').innerHTML='<p><b>'+rows.length+'</b> سطر جاهز. أول 3:</p><div class="tw"><table>'+rows.slice(0,3).map(r=>'<tr><td>'+esc(r.name)+'</td><td>'+esc(r.size||'')+'</td><td class="num">'+esc(r.price)+'</td></tr>').join('')+'</table></div>';$('#ok').disabled=false};
   $('#ok').onclick=async()=>{try{const r=await op('importItems',{location:$('#il')?$('#il').value:myLoc(),rows},false);closeModal();toast('تم: '+r.newProducts+' صنف جديد، '+r.newVariants+' مقاس جديد، '+r.updated+' اتحدث','');render()}catch(e){}}}
+
+// ---------- Period helper ----------
+function period(k){const n=new Date(),d0=new Date(n.getFullYear(),n.getMonth(),n.getDate());
+  if(k==='day')return{from:d0.toISOString(),to:new Date(d0.getTime()+864e5).toISOString()};
+  if(k==='month')return{from:new Date(n.getFullYear(),n.getMonth(),1).toISOString(),to:new Date(n.getFullYear(),n.getMonth()+1,1).toISOString()};
+  return{}}
+const PER=[['day','اليوم'],['month','الشهر ده'],['all','كل المدة']];
+const perBar=()=>'<div class="row" style="gap:6px;margin:6px 0 10px">'+PER.map(p=>'<button class="btn sm '+((S.per||'month')===p[0]?'gold':'ghost')+'" data-p="'+p[0]+'">'+p[1]+'</button>').join('')+'</div>';
+const perBind=()=>document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.per=b.dataset.p;render()});
+// ---------- Supplier accounts ----------
+VIEWS.sup=m=>{m.innerHTML=head('حسابات الموردين','<button class="btn gold sm" id="ns">+ مورد</button>')+'<div class="card"><div class="tw" id="tb">جاري التحميل…</div></div>';
+  $('#ns').onclick=()=>{modal('<h3>مورد جديد</h3><div class="f"><label>الاسم</label><input id="sn"></div><div class="f" style="margin-top:8px"><label>النوع</label><select id="sk"><option value="factory">مصنع</option><option value="office">مكتب</option></select></div><div class="row" style="margin-top:12px"><button class="btn gold" id="ok">حفظ</button><button class="btn ghost" id="no">إلغاء</button></div>');$('#no').onclick=closeModal;$('#ok').onclick=async()=>{try{await op('addSupplier',{name:$('#sn').value,kind:$('#sk').value});closeModal();render()}catch(e){}}};
+  (async()=>{try{const r=await op('supBal',{},false);const tot=r.reduce((a,x)=>a+x.balance,0);
+    $('#tb').innerHTML='<table><tr><th>المورد</th><th>فواتير</th><th>مدفوع</th><th>مرتجع</th><th>المطلوب</th></tr>'+r.map(x=>'<tr data-s="'+x.id+'" style="cursor:pointer"><td>'+esc(x.name)+'</td><td class="num">'+fmt(x.invoices)+'</td><td class="num">'+fmt(x.payments)+'</td><td class="num">'+fmt(x.credits)+'</td><td><span class="tag '+(x.balance>0?'r':'')+'">'+fmt(x.balance)+'</span></td></tr>').join('')+'</table><p style="font-size:18px"><b>إجمالي المطلوب للموردين: '+fmt(tot)+' ج.م</b></p>';
+    $('#tb').querySelectorAll('[data-s]').forEach(t=>t.onclick=()=>{S.sup=t.dataset.s;view='ledger';render()})}catch(e){$('#tb').textContent='محتاج اتصال'}})()};
+VIEWS.ledger=m=>{const id=S.sup,sp=D.suppliers.find(s=>s.id===id)||{name:''};
+  m.innerHTML=head('حساب: '+esc(sp.name),'<button class="btn ghost sm" id="inv">+ فاتورة</button> <button class="btn gold sm" id="pay">+ دفعة</button>')+'<div class="card"><div class="tw" id="tb">جاري التحميل…</div></div>';
+  const form=(title,key)=>{modal('<h3>'+title+'</h3><div class="f"><label>المبلغ</label><input id="am" type="number" inputmode="decimal"></div>'+(key==='supplierPay'?'<div class="f" style="margin-top:8px"><label>الطريقة</label><select id="md"><option value="cash">كاش</option><option value="wallet">محفظة</option><option value="bank">تحويل</option></select></div>':'<div class="f" style="margin-top:8px"><label>رقم الفاتورة</label><input id="rf"></div>')+'<div class="f" style="margin-top:8px"><label>ملاحظة</label><input id="nt"></div><div class="row" style="margin-top:12px"><button class="btn gold" id="ok">حفظ</button><button class="btn ghost" id="no">إلغاء</button></div>');$('#no').onclick=closeModal;
+    $('#ok').onclick=async()=>{try{await op(key,{supplier:id,amount:$('#am').value,method:$('#md')?$('#md').value:undefined,ref:$('#rf')?$('#rf').value:undefined,note:$('#nt').value});closeModal();render()}catch(e){}}};
+  $('#pay').onclick=()=>form('دفعة لـ '+sp.name,'supplierPay');$('#inv').onclick=()=>form('فاتورة من '+sp.name,'supplierInvoice');
+  (async()=>{try{const r=await op('ledger',{supplier:id},false);const K={invoice:'فاتورة',payment:'دفعة',credit:'مرتجع'};
+    $('#tb').innerHTML=r.length?'<table><tr><th>التاريخ</th><th>النوع</th><th>البيان</th><th>المبلغ</th></tr>'+r.map(t=>'<tr><td>'+dd(t.ts)+'</td><td><span class="tag '+(t.kind==='invoice'?'r':'')+'">'+K[t.kind]+'</span></td><td>'+esc((t.ref||'')+(t.note?' - '+t.note:''))+'</td><td class="num">'+fmt(t.amount)+'</td></tr>').join('')+'</table>':'<p class="mute">مفيش حركات لسه. الاستلام بالتكلفة بيسجل فاتورة تلقائي.</p>'}catch(e){$('#tb').textContent='محتاج اتصال'}})()};
+// ---------- Expenses ----------
+const EXC=['إيجار','كهرباء ومياه','مرتبات','نقل وشحن','صيانة','تغليف','أخرى'];
+VIEWS.exp=m=>{const l=S.el||myLoc();S.el=l;const p=period(S.per||'month');
+  m.innerHTML=head('المصروفات','<button class="btn gold sm" id="ne">+ مصروف</button>')+perBar()+'<div class="card"><div class="tw" id="tb">جاري التحميل…</div></div>';perBind();
+  $('#ne').onclick=()=>{modal('<h3>مصروف جديد</h3><div class="f"><label>النوع</label><select id="ec">'+EXC.map(c=>'<option>'+c+'</option>').join('')+'</select></div><div class="f" style="margin-top:8px"><label>المبلغ</label><input id="am" type="number" inputmode="decimal"></div>'+(D.allLocations.length>1?'<div class="f" style="margin-top:8px"><label>الفرع</label>'+locSel('el2',1)+'</div>':'')+'<div class="f" style="margin-top:8px"><label>ملاحظة</label><input id="nt"></div><div class="row" style="margin-top:12px"><button class="btn gold" id="ok">حفظ</button><button class="btn ghost" id="no">إلغاء</button></div>');$('#no').onclick=closeModal;
+    $('#ok').onclick=async()=>{try{await op('addExpense',{category:$('#ec').value,amount:$('#am').value,note:$('#nt').value,location:$('#el2')?$('#el2').value:myLoc()});closeModal();render()}catch(e){}}};
+  (async()=>{try{const r=await op('expenses',p,false);const tot=r.reduce((a,x)=>a+x.amount,0);
+    $('#tb').innerHTML=(r.length?'<table><tr><th>التاريخ</th><th>النوع</th><th>الفرع</th><th>ملاحظة</th><th>المبلغ</th></tr>'+r.map(x=>'<tr><td>'+dd(x.ts)+'</td><td>'+esc(x.category)+'</td><td>'+esc(lname(x.location_id))+'</td><td>'+esc(x.note||'')+'</td><td class="num">'+fmt(x.amount)+'</td></tr>').join('')+'</table>':'<p class="mute">مفيش مصروفات في الفترة دي</p>')+'<p style="font-size:18px"><b>الإجمالي: '+fmt(tot)+' ج.م</b></p>'}catch(e){$('#tb').textContent='محتاج اتصال'}})()};
+// ---------- Profit ----------
+VIEWS.profit=m=>{const p=period(S.per||'month');
+  m.innerHTML=head('الأرباح')+perBar()+'<div class="card" id="pf">جاري التحميل…</div>';perBind();
+  (async()=>{try{const r=await op('profit',p,false);const row=(k,v,c)=>'<div class="row" style="justify-content:space-between;padding:8px 0;border-bottom:1px solid #eee"><span>'+k+'</span><b class="num"'+(c?' style="color:'+c+'"':'')+'>'+fmt(v)+' ج.م</b></div>';
+    $('#pf').innerHTML=row('المبيعات ('+r.invoices+' فاتورة)',r.revenue)+row('تكلفة البضاعة المباعة',-r.cogs)+row('مجمل الربح',r.gross)+row('المصروفات',-r.expenses)+'<div class="row" style="justify-content:space-between;padding:12px 0;font-size:22px"><span>صافي الربح</span><b class="num" style="color:'+(r.net>=0?'#1f6b45':'#b4463c')+'">'+fmt(r.net)+' ج.م</b></div>'+(r.bycat.length?'<h3>المصروفات حسب النوع</h3>'+r.bycat.map(c=>row(esc(c.category),c.amount)).join(''):'')+'<p class="mute">المدفوع للموردين في الفترة: '+fmt(r.supplier_paid)+' ج.م (مش مخصوم من الربح لأنه سداد لفواتير بضاعة)</p>'}catch(e){$('#pf').textContent='محتاج اتصال'}})()};
