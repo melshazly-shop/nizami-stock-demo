@@ -156,6 +156,7 @@ function make(file){
   api.addSupplier=(u,{name,kind,phone})=>tx(()=>{need(u,'owner');name=String(name||'').trim();if(!name)err('اكتب اسم المورد');if(one('SELECT 1 x FROM suppliers WHERE name=?',name))err('المورد موجود');const id=uid();run('INSERT INTO suppliers(id,name,kind,phone) VALUES(?,?,?,?)',id,name,kind||'factory',phone||'');return{id}});
   api.addExpense=(u,{location,category,amount,note})=>tx(()=>{need(u,'manager');location=location||u.location_id;loc(location);const a=money(amount);if(!category)err('اختار نوع المصروف');
     run('INSERT INTO expenses(id,ts,location_id,category,amount,note,user_id) VALUES(?,?,?,?,?,?,?)',uid(),now(),location,category,a,note||'',u.id);log(u,'مصروف',category+' '+a);return{ok:1}});
+  api.delExpense=(u,{id})=>tx(()=>{need(u,'owner');const e=one('SELECT * FROM expenses WHERE id=?',id);if(!e)err('المصروف مش موجود');run('DELETE FROM expenses WHERE id=?',id);log(u,'مسح مصروف',e.category+' '+e.amount);return{ok:1}});
   api.expenses=(u,{from,to,location})=>{need(u,'manager');const a=[from||'0',to||'9'];let w='ts>=? AND ts<?';if(location){w+=' AND location_id=?';a.push(location)}if(u.role!=='owner'&&u.location_id){w+=' AND location_id=?';a.push(u.location_id)}
     return q('SELECT e.id,e.ts,e.location_id,e.category,e.amount,e.note FROM expenses e WHERE '+w.replace(/ts/g,'e.ts').replace(/location_id/g,'e.location_id')+' ORDER BY e.ts DESC LIMIT 300',...a)};
   api.profit=(u,{from,to,location})=>{need(u,'owner');const a=[from||'0',to||'9'];let lw='';if(location){lw=' AND location_id=?';a.push(location)}
