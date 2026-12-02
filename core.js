@@ -35,6 +35,7 @@ function make(file){
     const id=uid(),no=next('rc');run('INSERT INTO receipts(id,no,ts,location_id,supplier_id,user_id,note) VALUES(?,?,?,?,?,?,?)',id,no,now(),location,supplier||null,u.id,note||'');
     for(const it of items){const qn=+it.qty;if(!(qn>0))err('الكمية لازم تكون أكبر من صفر');const v=variant(it.variantId);const sup=supplier||one('SELECT supplier_id s FROM products WHERE id=?',v.product_id).s;
       move({loc:location,v:v.id,qty:qn,kind:'receipt',doc_type:'receipt',doc_id:id,supplier:sup,user:u.id,cost:it.cost});}
+    if(supplier){const tot=items.reduce((a,i)=>a+(+i.qty)*(+i.cost||0),0);if(tot>0)run('INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,user_id,location_id) VALUES(?,?,?,?,?,?,?,?,?)',uid(),now(),supplier,'invoice',tot,'إذن استلام '+no,note||'',u.id,location)}
     log(u,'استلام بضاعة','إذن '+no);return{id,no}});
 
   api.sale=(u,{location,items,discount,pay,paid,cuid,cno,date,off,refSale})=>tx(()=>{
@@ -69,7 +70,9 @@ function make(file){
   api.countAdjust=(u,{location,variantId,counted})=>tx(()=>{need(u,'manager');loc(location);const cur=stock(location,variantId),d=+counted-cur;if(d!==0){move({loc:location,v:variantId,qty:d,kind:'count_adj',user:u.id,reason:'جرد'});log(u,'تسوية جرد','فرق '+d)}return{diff:d}});
 
   api.supplierReturn=(u,{location,variantId,qty,supplier,reason})=>tx(()=>{need(u,'manager');loc(location);const qn=+qty;if(qn>stock(location,variantId))err('الرصيد مش كفاية');
-    move({loc:location,v:variantId,qty:-qn,kind:'supplier_return',user:u.id,supplier,reason:reason||'مرتجع للمورد'});return{ok:1}});
+    const pc=one('SELECT p.cost c FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=?',variantId).c||0;
+    move({loc:location,v:variantId,qty:-qn,kind:'supplier_return',user:u.id,supplier,reason:reason||'مرتجع للمورد',cost:pc});
+    if(pc*qn>0)run('INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,user_id,location_id) VALUES(?,?,?,?,?,?,?,?,?)',uid(),now(),supplier,'credit',pc*qn,'مرتجع',reason||'',u.id,location);return{ok:1}});
 
   // Shortage view: for a location, every variant at or below its minimum, with other locations' balances
   api.shortages=(location)=>{const locs=q('SELECT id,name,type FROM locations WHERE active=1');
@@ -90,6 +93,8 @@ function make(file){
     for(const [id,n,t] of [['w0','المخزن الرئيسي','warehouse'],['b1','الفرع الأول','branch'],['b2','الفرع الثاني','branch']])run('INSERT OR IGNORE INTO locations(id,name,type) VALUES(?,?,?)',id,n,t);
     for(const [id,n,r,l] of [['u1','صاحب المحل','owner',null],['u2','مدير فرع 1','manager','b1'],['u3','كاشير 1','cashier','b1']])run('INSERT OR IGNORE INTO users(id,username,name,role,pin_hash,location_id) VALUES(?,?,?,?,?,?)',id,['owner','manager','cashier'][+id[1]-1],n,r,hash('1234'),l);
     run("INSERT OR IGNORE INTO suppliers(id,name,kind) VALUES('s1','مصنع النيل','factory'),('s2','مكتب الأمل للتوريد','office')");
+    const d0=Date.now();const T=(n)=>new Date(d0-n*864e5).toISOString();
+    run("INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,method) VALUES('d1',?,'s1','invoice',18500,'فاتورة 1021','','') ,('d2',?,'s1','payment',10000,'دفعة','','cash'),('d3',?,'s2','invoice',7200,'فاتورة 88','',''),('d4',?,'s2','payment',2000,'دفعة','','wallet'),('d5',?,'s1','credit',900,'مرتجع','ديفو','')",T(20),T(12),T(9),T(5),T(3));
     const demo=[['بلوزة قطن','بلوزات',90,150,'s1',['S','M','L'],['أبيض','أسود']],['فستان سهرة','فساتين',400,790,'s2',['M','L'],['أحمر','أزرق']],['بنطلون جينز','بناطيل',200,390,'s1',['38','40','42'],['أزرق']]];
     let bc=100000;for(const [n,c,cost,price,sup,sz,cl] of demo){const pid=uid();run('INSERT INTO products(id,name,category,cost,price,supplier_id) VALUES(?,?,?,?,?,?)',pid,n,c,cost,price,sup);
       for(const s of sz)for(const k of cl){const vid=uid();run('INSERT INTO variants(id,product_id,size,color,barcode,min_qty) VALUES(?,?,?,?,?,2)',vid,pid,s,k,String(++bc));
@@ -126,5 +131,27 @@ function make(file){
       else{vid=uid();if(!bc)bc=String(maxBc()+1);run('INSERT INTO variants(id,product_id,size,color,barcode,min_qty) VALUES(?,?,?,?,?,?)',vid,p.id,size,color,bc,mq);nv++}
       const qn=Math.floor(+r.qty);if(location&&qn>0){move({loc:location,v:vid,qty:qn,kind:'opening',user:u.id,reason:'رصيد افتتاحي (استيراد)'});nq+=qn}}
     log(u,'استيراد أصناف',rows.length+' سطر');return{rows:rows.length,newProducts:np,newVariants:nv,updated:uv,qty:nq}});
+  // ---- stage 2: supplier accounts, expenses, profit ----
+  api.supplierBalances=(u)=>{need(u,'owner');return q(`SELECT s.id,s.name,s.kind,
+    COALESCE(SUM(CASE WHEN t.kind='invoice' THEN t.amount END),0) invoices,COALESCE(SUM(CASE WHEN t.kind='payment' THEN t.amount END),0) payments,COALESCE(SUM(CASE WHEN t.kind='credit' THEN t.amount END),0) credits
+    FROM suppliers s LEFT JOIN supplier_txn t ON t.supplier_id=s.id GROUP BY s.id ORDER BY s.name`).map(r=>({...r,balance:r.invoices-r.payments-r.credits}))};
+  api.supplierLedger=(u,{supplier})=>{need(u,'owner');return q('SELECT t.id,t.ts,t.kind,t.amount,t.ref,t.note,t.method FROM supplier_txn t WHERE supplier_id=? ORDER BY ts DESC LIMIT 300',supplier)};
+  const money=(a)=>{const n=+a;if(!(n>0))err('المبلغ غلط');return Math.round(n*100)/100};
+  api.supplierPay=(u,{supplier,amount,method,note})=>tx(()=>{need(u,'owner');if(!one('SELECT 1 x FROM suppliers WHERE id=?',supplier))err('المورد غير موجود');const a=money(amount);
+    run('INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,method,user_id) VALUES(?,?,?,?,?,?,?,?,?)',uid(),now(),supplier,'payment',a,'دفعة',note||'',method||'cash',u.id);log(u,'دفعة مورد',supplier+' '+a);return{ok:1}});
+  api.supplierInvoice=(u,{supplier,amount,ref,note})=>tx(()=>{need(u,'owner');if(!one('SELECT 1 x FROM suppliers WHERE id=?',supplier))err('المورد غير موجود');const a=money(amount);
+    run('INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,user_id) VALUES(?,?,?,?,?,?,?,?)',uid(),now(),supplier,'invoice',a,ref||'فاتورة','' +(note||''),u.id);log(u,'فاتورة مورد',supplier+' '+a);return{ok:1}});
+  api.addSupplier=(u,{name,kind,phone})=>tx(()=>{need(u,'owner');name=String(name||'').trim();if(!name)err('اكتب اسم المورد');if(one('SELECT 1 x FROM suppliers WHERE name=?',name))err('المورد موجود');const id=uid();run('INSERT INTO suppliers(id,name,kind,phone) VALUES(?,?,?,?)',id,name,kind||'factory',phone||'');return{id}});
+  api.addExpense=(u,{location,category,amount,note})=>tx(()=>{need(u,'manager');location=location||u.location_id;loc(location);const a=money(amount);if(!category)err('اختار نوع المصروف');
+    run('INSERT INTO expenses(id,ts,location_id,category,amount,note,user_id) VALUES(?,?,?,?,?,?,?)',uid(),now(),location,category,a,note||'',u.id);log(u,'مصروف',category+' '+a);return{ok:1}});
+  api.expenses=(u,{from,to,location})=>{need(u,'manager');const a=[from||'0',to||'9'];let w='ts>=? AND ts<?';if(location){w+=' AND location_id=?';a.push(location)}if(u.role!=='owner'&&u.location_id){w+=' AND location_id=?';a.push(u.location_id)}
+    return q('SELECT e.id,e.ts,e.location_id,e.category,e.amount,e.note FROM expenses e WHERE '+w.replace(/ts/g,'e.ts').replace(/location_id/g,'e.location_id')+' ORDER BY e.ts DESC LIMIT 300',...a)};
+  api.profit=(u,{from,to,location})=>{need(u,'owner');const a=[from||'0',to||'9'];let lw='';if(location){lw=' AND location_id=?';a.push(location)}
+    const s=one('SELECT COALESCE(SUM(total),0) revenue,COUNT(*) n FROM sales WHERE ts>=? AND ts<?'+lw,...a);
+    const cg=one('SELECT COALESCE(SUM(l.qty*l.cost),0) cogs FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.ts>=? AND s.ts<?'+lw.replace('location_id','s.location_id'),...a);
+    const ex=one('SELECT COALESCE(SUM(amount),0) expenses FROM expenses WHERE ts>=? AND ts<?'+lw,...a);
+    const pay=one("SELECT COALESCE(SUM(amount),0) supplier_paid FROM supplier_txn WHERE kind='payment' AND ts>=? AND ts<?",from||'0',to||'9');
+    const bycat=q('SELECT category,SUM(amount) amount FROM expenses WHERE ts>=? AND ts<?'+lw+' GROUP BY category ORDER BY 2 DESC',...a);
+    return{revenue:s.revenue,invoices:s.n,cogs:cg.cogs,gross:s.revenue-cg.cogs,expenses:ex.expenses,net:s.revenue-cg.cogs-ex.expenses,supplier_paid:pay.supplier_paid,bycat}};
   return api}
 module.exports={make,UErr,hash,uid};
