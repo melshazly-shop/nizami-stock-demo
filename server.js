@@ -1,0 +1,50 @@
+'use strict';
+const http=require('http'),fs=require('fs'),path=require('path');
+const PORT=process.env.PORT||3100,DIR=process.env.DATA_DIR||path.join(__dirname,'data'),FILE=path.join(DIR,'nizami.db');
+fs.mkdirSync(DIR,{recursive:true});
+const {make,UErr}=require('./core.js');
+const C=make(FILE);if(C.fresh||!C.one('SELECT 1 x FROM locations LIMIT 1'))C.seedDemo();
+const LIC=require('./lic.js');LIC.init(DIR,!C.fresh);
+const PUB=fs.existsSync(path.join(__dirname,'public'))?path.join(__dirname,'public'):__dirname;
+const MIME={'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.css':'text/css','.svg':'image/svg+xml','.ttf':'font/ttf','.png':'image/png'};
+const fails={};
+// Optional Hugging Face dataset snapshot (demo persistence across free-tier restarts)
+const HF_REPO=process.env.HF_DATA_REPO,HF_TOK=process.env.HF_TOKEN;let dirty=false,pushing=false;
+async function push(){if(!HF_REPO||!HF_TOK||pushing||!dirty)return;pushing=true;dirty=false;const snap=path.join(DIR,'snap.db');
+  try{try{fs.unlinkSync(snap)}catch(e){}C.db.exec("VACUUM INTO '"+snap.replace(/'/g,"''")+"'");
+    const body={summary:'nizami db',files:[{path:'nizami.db',encoding:'base64',content:fs.readFileSync(snap).toString('base64')}]};
+    const r=await fetch('https://huggingface.co/api/datasets/'+HF_REPO+'/commit/main',{method:'POST',headers:{authorization:'Bearer '+HF_TOK,'content-type':'application/json'},body:JSON.stringify(body)});
+    if(!r.ok){console.log('hf push',r.status);dirty=true}}catch(e){console.log('hf push fail',e.message);dirty=true}finally{pushing=false}}
+setInterval(push,15000);
+for(const sg of['SIGTERM','SIGINT'])process.on(sg,()=>{Promise.race([push(),new Promise(r=>setTimeout(r,4000))]).then(()=>process.exit())});
+const OPS={receive:C.receive,sale:C.sale,transfer:C.transfer,writeoff:C.writeoff,countAdjust:C.countAdjust,supplierReturn:C.supplierReturn};
+function visibleLocs(u){const all=C.q('SELECT id,name,type FROM locations WHERE active=1 ORDER BY type DESC,name');return u.role==='owner'||!u.location_id?all:all.filter(l=>l.id===u.location_id)}
+function view(u){const locs=visibleLocs(u);const stock={};
+  for(const r of C.q('SELECT location_id l,variant_id v,SUM(qty) s FROM moves GROUP BY 1,2'))if(locs.some(l=>l.id===r.l))stock[r.l+'|'+r.v]=r.s;
+  const allLocs=C.q('SELECT id,name,type FROM locations WHERE active=1 ORDER BY type DESC,name');
+  return{me:{id:u.id,name:u.name,role:u.role,location:u.location_id},locations:locs,allLocations:u.role==='cashier'?[]:allLocs,
+   products:C.q('SELECT id,name,category,price,supplier_id,cost FROM products').map(p=>u.role==='cashier'?{...p,cost:undefined}:p),
+   variants:C.q('SELECT id,product_id productId,size,color,barcode,min_qty minQty FROM variants'),suppliers:C.q('SELECT id,name,kind FROM suppliers'),
+   stock,settings:Object.fromEntries(C.q('SELECT k,v FROM settings').map(r=>[r.k,r.v])),lic:LIC.status(),
+   recent:C.q('SELECT s.no,s.ts,s.total,s.location_id loc,u.name user FROM sales s JOIN users u ON u.id=s.user_id ORDER BY s.ts DESC LIMIT 15')}}
+http.createServer((req,res)=>{
+  const send=(c,o)=>{res.writeHead(c,{'content-type':'application/json;charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(o))};
+  if(!req.url.startsWith('/api/')){let f=req.url.split('?')[0];if(f==='/')f='/index.html';const p=path.normalize(path.join(PUB,f));
+    if(!p.startsWith(PUB)||(PUB===__dirname&&!['/index.html','/app.css','/app.js','/sw.js'].includes(f))||!fs.existsSync(p)||fs.statSync(p).isDirectory()){res.writeHead(404);return res.end()}
+    res.writeHead(200,{'content-type':MIME[path.extname(p)]||'application/octet-stream','cache-control':f==='/sw.js'?'no-cache':'no-cache'});return fs.createReadStream(p).pipe(res)}
+  let b='';req.on('data',d=>{b+=d;if(b.length>5e6)req.destroy()});req.on('end',()=>{
+    let j={};try{j=JSON.parse(b||'{}')}catch(e){}
+    try{
+      if(req.url==='/api/license')return send(200,LIC.status());
+      if(req.url==='/api/activate'){const r=LIC.activate(j.code);return r.ok?send(200,r.status):send(400,{error:r.error})}
+      if(req.url==='/api/login'){const ip=req.socket.remoteAddress;if((fails[ip]||0)>=10)return send(429,{error:'محاولات كتير، استنى شوية'});
+        const t=C.login(j.username,j.pin);if(!t){fails[ip]=(fails[ip]||0)+1;setTimeout(()=>fails[ip]=0,6e5);return send(401,{error:'بيانات الدخول غلط'})}return send(200,{token:t})}
+      if(!LIC.ok())return send(402,{error:'النظام مقفول. محتاج كود تفعيل',locked:true,lic:LIC.status()});
+      dirty=true;const u=C.userByToken((req.headers.authorization||'').replace('Bearer ',''));if(!u)return send(401,{error:'سجل دخول من جديد'});
+      if(req.url==='/api/data')return send(200,view(u));
+      if(req.url==='/api/op'){const f=OPS[j.op];if(f){const r=f(u,j.data||{});return send(200,{result:r,data:view(u)})}
+        const Q={shortages:()=>C.shortages(j.data.location),inventory:()=>C.inventory(j.data.location),defects:()=>C.defectsBySupplier()};
+        if(Q[j.op])return send(200,{result:Q[j.op]()});return send(400,{error:'عملية غير معروفة'})}
+      if(req.url==='/api/syncSales'){const out=[];for(const s of j.sales||[]){try{const r=C.sale(u,{...s,off:1});out.push({cuid:s.cuid,ok:1,no:r.no,dup:r.dup?1:0})}catch(e){out.push({cuid:s.cuid,ok:0,error:e.user?e.message:'خطأ'})}}return send(200,{results:out,data:view(u)})}
+      send(404,{error:'?'})}catch(e){if(e.user)return send(400,{error:e.message,need:e.need});console.error(e);send(500,{error:'خطأ في السيستم'})}})
+}).listen(PORT,()=>console.log('نظامي ستوك on',PORT));
