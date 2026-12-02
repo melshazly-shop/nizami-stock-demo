@@ -1,0 +1,18 @@
+-- نظامي ستوك: stage 1 schema (SQLite, node:sqlite). Stock = sum of movements.
+CREATE TABLE locations(id TEXT PRIMARY KEY,name TEXT NOT NULL,type TEXT NOT NULL CHECK(type IN('warehouse','branch')),active INT DEFAULT 1);
+CREATE TABLE users(id TEXT PRIMARY KEY,username TEXT UNIQUE,name TEXT,role TEXT CHECK(role IN('owner','manager','cashier')),pin_hash TEXT,location_id TEXT,active INT DEFAULT 1);
+CREATE TABLE suppliers(id TEXT PRIMARY KEY,name TEXT NOT NULL,kind TEXT DEFAULT 'factory',phone TEXT,note TEXT);
+CREATE TABLE products(id TEXT PRIMARY KEY,name TEXT,category TEXT,cost REAL,price REAL,supplier_id TEXT,image TEXT);
+CREATE TABLE variants(id TEXT PRIMARY KEY,product_id TEXT,size TEXT,color TEXT,barcode TEXT UNIQUE,min_qty INT DEFAULT 2);
+-- every stock change is one row; qty is signed
+CREATE TABLE moves(id INTEGER PRIMARY KEY AUTOINCREMENT,ts TEXT,location_id TEXT,variant_id TEXT,qty INT,
+  kind TEXT CHECK(kind IN('receipt','sale','return_in','transfer_out','transfer_in','count_adj','writeoff','defect_in','supplier_return','opening')),
+  doc_type TEXT,doc_id TEXT,supplier_id TEXT,user_id TEXT,reason TEXT,cost REAL);
+CREATE INDEX mv_loc_var ON moves(location_id,variant_id);
+CREATE TABLE sales(id TEXT PRIMARY KEY,no INT,cuid TEXT UNIQUE,ts TEXT,location_id TEXT,user_id TEXT,total REAL,discount REAL,paid REAL,pay TEXT,ref_sale TEXT,offline INT);
+CREATE TABLE sale_lines(sale_id TEXT,variant_id TEXT,qty INT,price REAL,cost REAL,defect INT DEFAULT 0);
+CREATE TABLE transfers(id TEXT PRIMARY KEY,no INT,ts TEXT,from_loc TEXT,to_loc TEXT,status TEXT,user_id TEXT);
+CREATE TABLE audit(id INTEGER PRIMARY KEY AUTOINCREMENT,ts TEXT,user_id TEXT,action TEXT,detail TEXT);
+-- stage 2 (not built yet): supplier_invoices, supplier_payments, cash_journal, expenses
+-- stage 3: employees, attendance, payroll_items
+CREATE TABLE receipts(id TEXT PRIMARY KEY,no INT,ts TEXT,location_id TEXT,supplier_id TEXT,user_id TEXT,note TEXT);
