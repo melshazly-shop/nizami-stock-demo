@@ -49,7 +49,7 @@ function make(file){
       sub+=price*qn;lines.push({v,p,qn,price,defect:it.defect?1:0})}
     const disc=Math.min(Math.max(+discount||0,0),Math.max(sub,0));
     if(sub>0&&disc>sub*CAP[u.role]+1e-9)err('الخصم أكبر من المسموح ليك',u.role==='cashier'?'manager':'owner');
-    const total=sub-disc,pd=paid==null||paid===''?total:+paid;if(sub>0&&pd<total-1e-9&&pay!=='credit')err('المدفوع أقل من الإجمالي');
+    const total=sub-disc,pd=paid==null||paid===''?(pay==='credit'?0:total):+paid;if(sub>0&&pd<total-1e-9&&pay!=='credit')err('المدفوع أقل من الإجمالي');
     if(pay==='credit'&&sub>0){if(!customer)err('اختار العميل');if(!one('SELECT 1 x FROM customers WHERE id=? AND active=1',customer))err('العميل غير موجود')}
     const id=uid(),no=next('inv');
     run('INSERT INTO sales(id,no,cuid,ts,location_id,user_id,total,discount,paid,pay,ref_sale,offline) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',id,no,cuid||null,date||now(),location,u.id,total,disc,pd,pay||'cash',refSale||null,off?1:0);
@@ -216,6 +216,7 @@ function make(file){
   api.customerLedger=(u,{customer})=>{need(u,'manager');return q(`SELECT t.id,t.ts,t.kind,t.amount,t.note,t.method,u.name user FROM cust_txn t LEFT JOIN users u ON u.id=t.user_id WHERE t.customer_id=? ORDER BY t.ts DESC LIMIT 300`,customer)};
   api.customerPay=(u,{customer,amount,method,note})=>tx(()=>{need(u,'manager');const c=one('SELECT * FROM customers WHERE id=? AND active=1',customer);if(!c)err('العميل غير موجود');const a=money(amount);
     run('INSERT INTO cust_txn(id,ts,customer_id,kind,amount,ref,note,method,user_id,location_id) VALUES(?,?,?,?,?,?,?,?,?,?)',uid(),now(),customer,'payment',a,'',note||'',method||'cash',u.id,u.location_id||null);log(u,'دفعة من عميل',c.name+' '+a);return{ok:1}});
+  api.delCustPay=(u,{id})=>tx(()=>{need(u,'owner');const t=one('SELECT * FROM cust_txn WHERE id=?',id);if(!t)err('الحركة مش موجودة');if(t.kind!=='payment')err('مسموح مسح الدفعات بس، الفواتير لأ');run('DELETE FROM cust_txn WHERE id=?',id);log(u,'مسح دفعة عميل',t.customer_id+' '+t.amount);return{ok:1}});
   // ---------- promos & commissions ----------
   api.listPromos=(u)=>{need(u,'manager');return q('SELECT * FROM promos ORDER BY active DESC,to_d DESC')};
   api.savePromo=(u,{id,name,pct,from_d,to_d,category,active,note})=>tx(()=>{need(u,'manager');name=String(name||'').trim();if(!name)err('اكتب اسم العرض');const p=+pct;if(!(p>0&&p<=90))err('النسبة غلط');
