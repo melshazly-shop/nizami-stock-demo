@@ -1,0 +1,1 @@
+{"name":"nizami-stock","version":"2.0.0","scripts":{"start":"node boot.js"},"engines":{"node":">=22.5"}}
