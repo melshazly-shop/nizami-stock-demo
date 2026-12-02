@@ -33,3 +33,6 @@ CREATE INDEX ct_cust ON cust_txn(customer_id,ts);
 -- stage 5: seasonal promos + seller commissions
 CREATE TABLE promos(id TEXT PRIMARY KEY,name TEXT NOT NULL,pct REAL NOT NULL,from_d TEXT,to_d TEXT,category TEXT,active INT DEFAULT 1,note TEXT);
 CREATE TABLE comm(user_id TEXT PRIMARY KEY,pct REAL DEFAULT 0);
+
+-- stage 6: cash drawer shifts (تقفيل اليوم بعدّ عمياء)
+CREATE TABLE shifts(id TEXT PRIMARY KEY,location_id TEXT,user_id TEXT,opened_at TEXT,closed_at TEXT,opening REAL DEFAULT 0,counted REAL,expected REAL,diff REAL,status TEXT DEFAULT 'open' CHECK(status IN('open','closed')));
