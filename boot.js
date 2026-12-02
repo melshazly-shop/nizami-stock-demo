@@ -3,6 +3,6 @@ const fs=require('fs'),path=require('path');
 const DIR=process.env.DATA_DIR||path.join(__dirname,'data');fs.mkdirSync(DIR,{recursive:true});
 const FILE=path.join(DIR,'nizami.db'),REPO=process.env.HF_DATA_REPO,TOK=process.env.HF_TOKEN;
 (async()=>{if(REPO&&TOK&&!fs.existsSync(FILE)){
-  try{const r=await fetch('https://huggingface.co/datasets/'+REPO+'/resolve/main/nizami.db',{headers:{authorization:'Bearer '+TOK}});
-    if(r.ok){fs.writeFileSync(FILE,Buffer.from(await r.arrayBuffer()));console.log('restored db from HF dataset')}else console.log('no remote db yet:',r.status)}catch(e){console.log('restore failed:',e.message)}}
+  try{const r=await fetch('https://huggingface.co/datasets/'+REPO+'/resolve/main/nizami-db.b64.txt',{headers:{authorization:'Bearer '+TOK}});
+    if(r.ok){fs.writeFileSync(FILE,Buffer.from((await r.text()).trim(),'base64'));console.log('restored db from HF dataset')}else console.log('no remote db yet:',r.status)}catch(e){console.log('restore failed:',e.message)}}
  require('./server.js');})();
