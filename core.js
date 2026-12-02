@@ -38,7 +38,7 @@ function make(file){
     if(supplier){const tot=items.reduce((a,i)=>a+(+i.qty)*(+i.cost||0),0);if(tot>0)run('INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,user_id,location_id) VALUES(?,?,?,?,?,?,?,?,?)',uid(),now(),supplier,'invoice',tot,'إذن استلام '+no,note||'',u.id,location)}
     log(u,'استلام بضاعة','إذن '+no);return{id,no}});
 
-  api.sale=(u,{location,items,discount,pay,paid,cuid,cno,date,off,refSale})=>tx(()=>{
+  api.sale=(u,{location,items,discount,pay,paid,cuid,cno,date,off,refSale,customer})=>tx(()=>{
     location=location||u.location_id;loc(location);if(!canSee(u,location))err('مش مسموح بالفرع ده');
     if(cuid){const d=one('SELECT id,no FROM sales WHERE cuid=?',cuid);if(d)return{...d,dup:1}}
     if(!items||!items.length)err('الفاتورة فاضية');
@@ -50,8 +50,11 @@ function make(file){
     const disc=Math.min(Math.max(+discount||0,0),Math.max(sub,0));
     if(sub>0&&disc>sub*CAP[u.role]+1e-9)err('الخصم أكبر من المسموح ليك',u.role==='cashier'?'manager':'owner');
     const total=sub-disc,pd=paid==null||paid===''?total:+paid;if(sub>0&&pd<total-1e-9&&pay!=='credit')err('المدفوع أقل من الإجمالي');
+    if(pay==='credit'&&sub>0){if(!customer)err('اختار العميل');if(!one('SELECT 1 x FROM customers WHERE id=? AND active=1',customer))err('العميل غير موجود')}
     const id=uid(),no=next('inv');
     run('INSERT INTO sales(id,no,cuid,ts,location_id,user_id,total,discount,paid,pay,ref_sale,offline) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',id,no,cuid||null,date||now(),location,u.id,total,disc,pd,pay||'cash',refSale||null,off?1:0);
+    if(pay==='credit'&&sub>0){run("INSERT INTO cust_txn(id,ts,customer_id,kind,amount,ref,note,method,user_id,location_id) VALUES(?,?,?,'sale',?,?,?,?,?,?)",uid(),date||now(),customer,total,id,'فاتورة رقم '+no,'',u.id,location);
+      if(pd>1e-9)run("INSERT INTO cust_txn(id,ts,customer_id,kind,amount,ref,note,method,user_id,location_id) VALUES(?,?,?,'payment',?,?,?,?,?,?)",uid(),date||now(),customer,pd,id,'دفعة مع الفاتورة','cash',u.id,location)}
     for(const l of lines){run('INSERT INTO sale_lines(sale_id,variant_id,qty,price,cost,defect) VALUES(?,?,?,?,?,?)',id,l.v.id,l.qn,l.price,l.p.cost,l.defect);
       if(l.qn>0)move({loc:location,v:l.v.id,qty:-l.qn,kind:'sale',doc_type:'sale',doc_id:id,user:u.id,cost:l.p.cost,supplier:l.p.supplier_id});
       else if(l.defect)move({loc:location,v:l.v.id,qty:-l.qn,kind:'defect_in',doc_type:'sale',doc_id:id,user:u.id,cost:l.p.cost,supplier:l.p.supplier_id,reason:'عيب مصنع'});
@@ -99,6 +102,8 @@ function make(file){
        EM.forEach(([id],i)=>{if((d*7+i*3)%11===0)return;const mi=(d*5+i*7)%40;run('INSERT OR IGNORE INTO attendance(emp_id,date,in_time,out_time,punches) VALUES(?,?,?,?,2)',id,ds,(mi>30?'10:'+String(mi-30).padStart(2,'0'):'09:'+String(50+(mi%10)).padStart(2,'0')),'18:'+String(mi%30).padStart(2,'0'),)})}}
     const d0=Date.now();const T=(n)=>new Date(d0-n*864e5).toISOString();
     run("INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,method) VALUES('d1',?,'s1','invoice',18500,'فاتورة 1021','','') ,('d2',?,'s1','payment',10000,'دفعة','','cash'),('d3',?,'s2','invoice',7200,'فاتورة 88','',''),('d4',?,'s2','payment',2000,'دفعة','','wallet'),('d5',?,'s1','credit',900,'مرتجع','ديفو','')",T(20),T(12),T(9),T(5),T(3));
+    run("INSERT OR IGNORE INTO customers(id,name,phone) VALUES('c1','أم محمد','01011112222'),('c2','مدام سوسن','01033334444'),('c3','أستاذة رانيا','01055556666')");
+    run("INSERT INTO cust_txn(id,ts,customer_id,kind,amount,ref,note,method) VALUES('cd1',?,'c1','sale',1180,'','فاتورة رقم 1',''),('cd2',?,'c1','payment',500,'','دفعة','cash'),('cd3',?,'c2','sale',790,'','فاتورة رقم 2',''),('cd4',?,'c2','payment',790,'','تسوية','wallet')",T(8),T(5),T(3),T(1));
     const demo=[['بلوزة قطن','بلوزات',90,150,'s1',['S','M','L'],['أبيض','أسود']],['فستان سهرة','فساتين',400,790,'s2',['M','L'],['أحمر','أزرق']],['بنطلون جينز','بناطيل',200,390,'s1',['38','40','42'],['أزرق']]];
     let bc=100000;for(const [n,c,cost,price,sup,sz,cl] of demo){const pid=uid();run('INSERT INTO products(id,name,category,cost,price,supplier_id) VALUES(?,?,?,?,?,?)',pid,n,c,cost,price,sup);
       for(const s of sz)for(const k of cl){const vid=uid();run('INSERT INTO variants(id,product_id,size,color,barcode,min_qty) VALUES(?,?,?,?,?,2)',vid,pid,s,k,String(++bc));
@@ -193,5 +198,19 @@ function make(file){
       const it=q('SELECT kind,SUM(amount) s FROM pay_items WHERE emp_id=? AND month=? GROUP BY kind',e.id,month);const g=k=>(it.find(x=>x.kind===k)||{s:0}).s;
       const net=Math.round((e.salary-ded-g('advance')-g('penalty')+g('bonus'))*100)/100;
       return{id:e.id,name:e.name,code:e.code,job:e.job,location_id:e.location_id,active:e.active,salary:e.salary,workdays:wd,present,late,absent,absent_deduction:ded,advance:g('advance'),penalty:g('penalty'),bonus:g('bonus'),net}})};
+  // ---------- customers (آجل) ----------
+  api.listCustomers=(u)=>q('SELECT id,name,phone,note,active FROM customers ORDER BY active DESC,name');
+  api.saveCustomer=(u,{id,name,phone,note,active})=>tx(()=>{name=String(name||'').trim();if(!name)err('اكتب اسم العميل');phone=String(phone||'').trim();
+    if(id){const c=one('SELECT * FROM customers WHERE id=?',id);if(!c)err('العميل غير موجود');
+      const ac=active==null?c.active:(u.role==='cashier'?c.active:(active?1:0));
+      run('UPDATE customers SET name=?,phone=?,note=?,active=? WHERE id=?',name,phone,note||'',ac,id);log(u,'تعديل عميل',name);return{id}}
+    if(one('SELECT 1 x FROM customers WHERE name=? AND phone=?',name,phone))err('العميل موجود');
+    const nid=uid();run('INSERT INTO customers(id,name,phone,note) VALUES(?,?,?,?)',nid,name,phone,note||'');log(u,'عميل جديد',name);return{id:nid}});
+  api.customerBalances=(u)=>{need(u,'manager');return q(`SELECT c.id,c.name,c.phone,
+      COALESCE(SUM(CASE WHEN t.kind='sale' THEN t.amount END),0) sales,COALESCE(SUM(CASE WHEN t.kind='payment' THEN t.amount END),0) payments,MAX(t.ts) last
+      FROM customers c LEFT JOIN cust_txn t ON t.customer_id=c.id WHERE c.active=1 GROUP BY c.id ORDER BY c.name`).map(r=>({id:r.id,name:r.name,phone:r.phone,last:r.last,balance:Math.round((r.sales-r.payments)*100)/100}))};
+  api.customerLedger=(u,{customer})=>{need(u,'manager');return q(`SELECT t.id,t.ts,t.kind,t.amount,t.note,t.method,u.name user FROM cust_txn t LEFT JOIN users u ON u.id=t.user_id WHERE t.customer_id=? ORDER BY t.ts DESC LIMIT 300`,customer)};
+  api.customerPay=(u,{customer,amount,method,note})=>tx(()=>{need(u,'manager');const c=one('SELECT * FROM customers WHERE id=? AND active=1',customer);if(!c)err('العميل غير موجود');const a=money(amount);
+    run('INSERT INTO cust_txn(id,ts,customer_id,kind,amount,ref,note,method,user_id,location_id) VALUES(?,?,?,?,?,?,?,?,?,?)',uid(),now(),customer,'payment',a,'',note||'',method||'cash',u.id,u.location_id||null);log(u,'دفعة من عميل',c.name+' '+a);return{ok:1}});
   return api}
 module.exports={make,UErr,hash,uid};
