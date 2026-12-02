@@ -1,0 +1,1 @@
+# nizami stock demo
