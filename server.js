@@ -17,7 +17,7 @@ async function push(){if(!HF_REPO||!HF_TOK||pushing||!dirty)return;pushing=true;
     if(!r.ok){console.log('hf push',r.status);dirty=true}}catch(e){console.log('hf push fail',e.message);dirty=true}finally{pushing=false}}
 setInterval(push,15000);
 for(const sg of['SIGTERM','SIGINT'])process.on(sg,()=>{Promise.race([push(),new Promise(r=>setTimeout(r,4000))]).then(()=>process.exit())});
-const OPS={receive:C.receive,sale:C.sale,transfer:C.transfer,writeoff:C.writeoff,countAdjust:C.countAdjust,supplierReturn:C.supplierReturn};
+const OPS={receive:C.receive,sale:C.sale,transfer:C.transfer,writeoff:C.writeoff,countAdjust:C.countAdjust,supplierReturn:C.supplierReturn,saveItem:C.saveItem,stocktake:C.stocktake,importItems:C.importItems,supplierReturnBatch:C.supplierReturnBatch};
 function visibleLocs(u){const all=C.q('SELECT id,name,type FROM locations WHERE active=1 ORDER BY type DESC,name');return u.role==='owner'||!u.location_id?all:all.filter(l=>l.id===u.location_id)}
 function view(u){const locs=visibleLocs(u);const stock={};
   for(const r of C.q('SELECT location_id l,variant_id v,SUM(qty) s FROM moves GROUP BY 1,2'))if(locs.some(l=>l.id===r.l))stock[r.l+'|'+r.v]=r.s;
