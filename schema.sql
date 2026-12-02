@@ -29,3 +29,7 @@ CREATE TABLE pay_items(id TEXT PRIMARY KEY,emp_id TEXT,month TEXT,kind TEXT CHEC
 CREATE TABLE customers(id TEXT PRIMARY KEY,name TEXT NOT NULL,phone TEXT,note TEXT,active INT DEFAULT 1);
 CREATE TABLE cust_txn(id TEXT PRIMARY KEY,ts TEXT,customer_id TEXT,kind TEXT CHECK(kind IN('sale','payment')),amount REAL,ref TEXT,note TEXT,method TEXT,user_id TEXT,location_id TEXT);
 CREATE INDEX ct_cust ON cust_txn(customer_id,ts);
+
+-- stage 5: seasonal promos + seller commissions
+CREATE TABLE promos(id TEXT PRIMARY KEY,name TEXT NOT NULL,pct REAL NOT NULL,from_d TEXT,to_d TEXT,category TEXT,active INT DEFAULT 1,note TEXT);
+CREATE TABLE comm(user_id TEXT PRIMARY KEY,pct REAL DEFAULT 0);
