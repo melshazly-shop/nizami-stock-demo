@@ -12,9 +12,9 @@ const fails={};
 const HF_REPO=process.env.HF_DATA_REPO,HF_TOK=process.env.HF_TOKEN;let dirty=false,pushing=false;
 async function push(){if(!HF_REPO||!HF_TOK||pushing||!dirty)return;pushing=true;dirty=false;const snap=path.join(DIR,'snap.db');
   try{try{fs.unlinkSync(snap)}catch(e){}C.db.exec("VACUUM INTO '"+snap.replace(/'/g,"''")+"'");
-    const body={summary:'nizami db',files:[{path:'nizami.db',encoding:'base64',content:fs.readFileSync(snap).toString('base64')}]};
-    const r=await fetch('https://huggingface.co/api/datasets/'+HF_REPO+'/commit/main',{method:'POST',headers:{authorization:'Bearer '+HF_TOK,'content-type':'application/json'},body:JSON.stringify(body)});
-    if(!r.ok){console.log('hf push',r.status);dirty=true}}catch(e){console.log('hf push fail',e.message);dirty=true}finally{pushing=false}}
+    const nd=JSON.stringify({key:'header',value:{summary:'nizami db'}})+'\n'+JSON.stringify({key:'file',value:{path:'nizami.db',encoding:'base64',content:fs.readFileSync(snap).toString('base64')}});
+    const r=await fetch('https://huggingface.co/api/datasets/'+HF_REPO+'/commit/main',{method:'POST',headers:{authorization:'Bearer '+HF_TOK,'content-type':'application/x-ndjson'},body:nd});
+    if(!r.ok){console.log('hf push',r.status,(await r.text()).slice(0,200));dirty=true}else console.log('hf push ok')}catch(e){console.log('hf push fail',e.message);dirty=true}finally{pushing=false}}
 setInterval(push,15000);
 for(const sg of['SIGTERM','SIGINT'])process.on(sg,()=>{Promise.race([push(),new Promise(r=>setTimeout(r,4000))]).then(()=>process.exit())});
 const OPS={receive:C.receive,sale:C.sale,transfer:C.transfer,writeoff:C.writeoff,countAdjust:C.countAdjust,supplierReturn:C.supplierReturn,saveItem:C.saveItem,stocktake:C.stocktake,importItems:C.importItems,supplierPay:C.supplierPay,saveUser:C.saveUser,supplierInvoice:C.supplierInvoice,addSupplier:C.addSupplier,addExpense:C.addExpense,supplierReturnBatch:C.supplierReturnBatch};
