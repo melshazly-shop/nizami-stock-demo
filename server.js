@@ -17,7 +17,7 @@ async function push(){if(!HF_REPO||!HF_TOK||pushing||!dirty)return;pushing=true;
     if(!r.ok){console.log('hf push',r.status,(await r.text()).slice(0,200));dirty=true}else console.log('hf push ok')}catch(e){console.log('hf push fail',e.message);dirty=true}finally{pushing=false}}
 setInterval(push,15000);
 for(const sg of['SIGTERM','SIGINT'])process.on(sg,()=>{Promise.race([push(),new Promise(r=>setTimeout(r,4000))]).then(()=>process.exit())});
-const OPS={receive:C.receive,sale:C.sale,transfer:C.transfer,writeoff:C.writeoff,countAdjust:C.countAdjust,supplierReturn:C.supplierReturn,saveItem:C.saveItem,stocktake:C.stocktake,importItems:C.importItems,supplierPay:C.supplierPay,saveUser:C.saveUser,supplierInvoice:C.supplierInvoice,addSupplier:C.addSupplier,addExpense:C.addExpense,supplierReturnBatch:C.supplierReturnBatch};
+const OPS={receive:C.receive,sale:C.sale,transfer:C.transfer,writeoff:C.writeoff,countAdjust:C.countAdjust,supplierReturn:C.supplierReturn,saveItem:C.saveItem,stocktake:C.stocktake,importItems:C.importItems,supplierPay:C.supplierPay,saveUser:C.saveUser,saveEmployee:C.saveEmployee,importPunches:C.importPunches,addPayItem:C.addPayItem,supplierInvoice:C.supplierInvoice,addSupplier:C.addSupplier,addExpense:C.addExpense,supplierReturnBatch:C.supplierReturnBatch};
 function visibleLocs(u){const all=C.q('SELECT id,name,type FROM locations WHERE active=1 ORDER BY type DESC,name');return u.role==='owner'||!u.location_id?all:all.filter(l=>l.id===u.location_id)}
 function view(u){const locs=visibleLocs(u);const stock={};
   for(const r of C.q('SELECT location_id l,variant_id v,SUM(qty) s FROM moves GROUP BY 1,2'))if(locs.some(l=>l.id===r.l))stock[r.l+'|'+r.v]=r.s;
@@ -43,7 +43,7 @@ http.createServer((req,res)=>{
       dirty=true;const u=C.userByToken((req.headers.authorization||'').replace('Bearer ',''));if(!u)return send(401,{error:'سجل دخول من جديد'});
       if(req.url==='/api/data')return send(200,view(u));
       if(req.url==='/api/op'){const f=OPS[j.op];if(f){const r=f(u,j.data||{});return send(200,{result:r,data:view(u)})}
-        const Q={shortages:()=>C.shortages(j.data.location),inventory:()=>C.inventory(j.data.location),defects:()=>C.defectsBySupplier(),supBal:()=>C.supplierBalances(u),users:()=>C.listUsers(u),ledger:()=>C.supplierLedger(u,j.data),expenses:()=>C.expenses(u,j.data||{}),profit:()=>C.profit(u,j.data||{})};
+        const Q={shortages:()=>C.shortages(j.data.location),inventory:()=>C.inventory(j.data.location),defects:()=>C.defectsBySupplier(),supBal:()=>C.supplierBalances(u),users:()=>C.listUsers(u),emps:()=>C.listEmployees(u),payroll:()=>C.payroll(u,j.data),payItems:()=>C.payItems(u,j.data),ledger:()=>C.supplierLedger(u,j.data),expenses:()=>C.expenses(u,j.data||{}),profit:()=>C.profit(u,j.data||{})};
         if(Q[j.op])return send(200,{result:Q[j.op]()});return send(400,{error:'عملية غير معروفة'})}
       if(req.url==='/api/syncSales'){const out=[];for(const s of j.sales||[]){try{const r=C.sale(u,{...s,off:1});out.push({cuid:s.cuid,ok:1,no:r.no,dup:r.dup?1:0})}catch(e){out.push({cuid:s.cuid,ok:0,error:e.user?e.message:'خطأ'})}}return send(200,{results:out,data:view(u)})}
       send(404,{error:'?'})}catch(e){if(e.user)return send(400,{error:e.message,need:e.need});console.error(e);send(500,{error:'خطأ في السيستم'})}})
