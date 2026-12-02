@@ -24,3 +24,8 @@ CREATE TABLE expenses(id TEXT PRIMARY KEY,ts TEXT,location_id TEXT,category TEXT
 CREATE TABLE employees(id TEXT PRIMARY KEY,name TEXT,code TEXT UNIQUE,location_id TEXT,job TEXT,salary REAL DEFAULT 0,hire_date TEXT,active INT DEFAULT 1);
 CREATE TABLE attendance(emp_id TEXT,date TEXT,in_time TEXT,out_time TEXT,punches INT,PRIMARY KEY(emp_id,date));
 CREATE TABLE pay_items(id TEXT PRIMARY KEY,emp_id TEXT,month TEXT,kind TEXT CHECK(kind IN('advance','bonus','penalty')),amount REAL,note TEXT,ts TEXT,user_id TEXT);
+
+-- stage 4: customers + آجل ledger
+CREATE TABLE customers(id TEXT PRIMARY KEY,name TEXT NOT NULL,phone TEXT,note TEXT,active INT DEFAULT 1);
+CREATE TABLE cust_txn(id TEXT PRIMARY KEY,ts TEXT,customer_id TEXT,kind TEXT CHECK(kind IN('sale','payment')),amount REAL,ref TEXT,note TEXT,method TEXT,user_id TEXT,location_id TEXT);
+CREATE INDEX ct_cust ON cust_txn(customer_id,ts);
