@@ -6,7 +6,7 @@ CREATE TABLE products(id TEXT PRIMARY KEY,name TEXT,category TEXT,cost REAL,pric
 CREATE TABLE variants(id TEXT PRIMARY KEY,product_id TEXT,size TEXT,color TEXT,barcode TEXT UNIQUE,min_qty INT DEFAULT 2);
 -- every stock change is one row; qty is signed
 CREATE TABLE moves(id INTEGER PRIMARY KEY AUTOINCREMENT,ts TEXT,location_id TEXT,variant_id TEXT,qty INT,
-  kind TEXT CHECK(kind IN('receipt','sale','return_in','transfer_out','transfer_in','count_adj','writeoff','defect_in','supplier_return','opening')),
+  kind TEXT CHECK(kind IN('receipt','sale','return_in','transfer_out','transfer_in','count_adj','writeoff','defect_in','supplier_return','opening','emp_out')),
   doc_type TEXT,doc_id TEXT,supplier_id TEXT,user_id TEXT,reason TEXT,cost REAL);
 CREATE INDEX mv_loc_var ON moves(location_id,variant_id);
 CREATE TABLE sales(id TEXT PRIMARY KEY,no INT,cuid TEXT UNIQUE,ts TEXT,location_id TEXT,user_id TEXT,total REAL,discount REAL,paid REAL,pay TEXT,ref_sale TEXT,offline INT);
@@ -22,8 +22,8 @@ CREATE INDEX st_sup ON supplier_txn(supplier_id,ts);
 CREATE TABLE expenses(id TEXT PRIMARY KEY,ts TEXT,location_id TEXT,category TEXT,amount REAL,note TEXT,user_id TEXT);
 
 CREATE TABLE employees(id TEXT PRIMARY KEY,name TEXT,code TEXT UNIQUE,location_id TEXT,job TEXT,salary REAL DEFAULT 0,hire_date TEXT,active INT DEFAULT 1);
-CREATE TABLE attendance(emp_id TEXT,date TEXT,in_time TEXT,out_time TEXT,punches INT,PRIMARY KEY(emp_id,date));
-CREATE TABLE pay_items(id TEXT PRIMARY KEY,emp_id TEXT,month TEXT,kind TEXT CHECK(kind IN('advance','bonus','penalty')),amount REAL,note TEXT,ts TEXT,user_id TEXT);
+CREATE TABLE attendance(emp_id TEXT,date TEXT,in_time TEXT,out_time TEXT,punches INT,leave INT NOT NULL DEFAULT 0,PRIMARY KEY(emp_id,date));
+CREATE TABLE pay_items(id TEXT PRIMARY KEY,emp_id TEXT,month TEXT,kind TEXT CHECK(kind IN('advance','bonus','penalty','withdrawal')),amount REAL,note TEXT,ts TEXT,user_id TEXT);
 
 -- stage 4: customers + آجل ledger
 CREATE TABLE customers(id TEXT PRIMARY KEY,name TEXT NOT NULL,phone TEXT,note TEXT,active INT DEFAULT 1);
