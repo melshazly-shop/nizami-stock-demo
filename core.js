@@ -93,7 +93,7 @@ function make(file){
 
   // Shortage view: for a location, every variant at or below its minimum, with other locations' balances
   api.shortages=(location)=>{const locs=q('SELECT id,name,type FROM locations WHERE active=1');
-    const rows=q(`SELECT v.id vid,v.size,v.color,v.barcode,v.min_qty,p.name,p.supplier_id,COALESCE((SELECT SUM(qty) FROM moves m WHERE m.variant_id=v.id AND m.location_id=?),0) bal FROM variants v JOIN products p ON p.id=v.product_id`,location);
+    const rows=q(`SELECT v.id vid,v.size,v.color,v.barcode,v.min_qty,p.name,p.supplier_id,COALESCE((SELECT SUM(qty) FROM moves m WHERE m.variant_id=v.id AND m.location_id=?),0) bal FROM variants v JOIN products p ON p.id=v.product_id WHERE EXISTS(SELECT 1 FROM moves m2 WHERE m2.variant_id=v.id AND m2.location_id=?)`,location,location);
     return rows.filter(r=>r.bal<=r.min_qty).map(r=>{const others=locs.filter(l=>l.id!==location).map(l=>({id:l.id,name:l.name,type:l.type,qty:stock(l.id,r.vid)})).filter(o=>o.qty>0);
       return{...r,need:Math.max(0,r.min_qty+1-r.bal),others}}).sort((a,b)=>a.bal-b.bal)};
 
