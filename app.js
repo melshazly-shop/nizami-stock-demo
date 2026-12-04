@@ -33,7 +33,7 @@ function picker(id,onPick,opts={}){const el=$('#'+id);el.innerHTML='<input place
   const show=q=>{q=q.trim().toLowerCase();if(!q){res.style.display='none';return[]}const m=D.variants.filter(v=>v.barcode===q||(vname(v.id)).toLowerCase().includes(q)||v.barcode.includes(q)).slice(0,30);
     res.style.display=m.length?'block':'none';res.innerHTML=m.map(v=>'<div data-id="'+v.id+'"><b>'+esc(vname(v.id))+'</b><span class="mute num">'+(opts.noStock?'':'متاح '+stock(opts.loc?opts.loc():myLoc(),v.id))+'</span></div>').join('');return m};
   inp.oninput=()=>show(inp.value);
-  inp.onkeydown=e=>{if(e.key==='Enter'){const q=inp.value.trim();const ex=D.variants.find(v=>v.barcode===q);const m=ex?[ex]:show(q);if(ex||m.length===1){onPick((ex||m[0]).id);inp.value='';res.style.display='none'}else if(!m.length)toast('الصنف مش موجود',1)}};
+  inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const q=inp.value.trim();const ex=D.variants.find(v=>v.barcode===q);const m=ex?[ex]:show(q);if(ex||m.length===1){onPick((ex||m[0]).id);inp.value='';res.style.display='none'}else if(!m.length)toast('الصنف مش موجود',1)}};
   res.onclick=e=>{const d=e.target.closest('[data-id]');if(d){onPick(d.dataset.id);inp.value='';res.style.display='none';inp.focus()}};setTimeout(()=>inp.focus(),50)}
 const head=(t,extra)=>'<div class="row" style="margin-bottom:6px"><h2 class="fix">'+t+'</h2>'+(extra||'')+'</div>';
 // ---------- shell ----------
@@ -58,11 +58,11 @@ VIEWS.home=m=>{const sc=shortCount();const T=[['pos','◉','البيع'],['stock
   m.querySelectorAll('[data-v]').forEach(e=>e.onclick=()=>{view=e.dataset.v;render()})};
 // ---------- POS ----------
 const PAYS=[['cash','كاش'],['wallet','محفظة'],['instapay','إنستا باي'],['credit','آجل']];
-VIEWS.pos=m=>{S.cart=S.cart||[];S.ret=S.ret||false;
-  m.innerHTML=head(S.ret?'مرتجع / استبدال':'البيع','<label class="fix row" style="gap:6px"><input type="checkbox" id="rt" style="width:auto"'+(S.ret?' checked':'')+'> وضع المرتجع</label> <button class="btn ghost" id="dr" style="padding:8px 14px">▤ الدرج</button>')+'<div class="card"><div id="pk"></div></div><div class="card" id="cart"></div>';
+VIEWS.pos=m=>{if(!S.cart){try{S.cart=JSON.parse(sessionStorage.nzcart||'[]').filter(x=>V[x.id])}catch(e){S.cart=[]}}S.ret=S.ret||false;
+  m.innerHTML=head(S.ret?'مرتجع / استبدال':'البيع','<label class="fix row" style="gap:6px"><input type="checkbox" id="rt" style="width:auto"'+(S.ret?' checked':'')+'> وضع المرتجع</label> <button class="btn ghost" id="dr" style="padding:8px 14px">▤ الدرج</button>')+'<div class="card"><div id="pk"></div><div class="mute hk" style="font-size:12px;margin-top:6px">F1 مسح · F2 خصم · F3 المدفوع · F4 حفظ وطباعة · F5 تحديث · F6 مرتجع · F7 الدرج · F8 رجوع</div></div><div class="card" id="cart"></div>';
   $('#rt').onchange=e=>{S.ret=e.target.checked;render()};$('#dr').onclick=()=>drawerModal(myLoc(),()=>draw());
   picker('pk',id=>{const v=V[id],p=P[v.productId];const pr=S.ret?null:promoOf(v.productId);S.cart.push({id,qty:S.ret?-1:1,price:pr?pr.price:p.price,promo:pr?pr.name:null,defect:false});draw()});draw();
-  function draw(){const c=S.cart,sub=c.reduce((a,x)=>a+x.price*x.qty,0);S.disc=Math.min(S.disc||0,Math.max(sub,0));const tot=sub-S.disc,paid=(S.paid==null||S.paid==='')?tot:+S.paid;
+  function draw(){try{sessionStorage.nzcart=JSON.stringify(S.cart)}catch(e){}const c=S.cart,sub=c.reduce((a,x)=>a+x.price*x.qty,0);S.disc=Math.min(S.disc||0,Math.max(sub,0));const tot=sub-S.disc,paid=(S.paid==null||S.paid==='')?tot:+S.paid;
     $('#cart').innerHTML=(c.length?c.map((x,i)=>'<div class="line"><div class="nm"><b>'+esc(vname(x.id))+'</b><small class="num">'+V[x.id].barcode+' · '+fmt(x.price)+' ج.م'+(x.promo?' · <span style="color:var(--green)">'+esc(x.promo)+'</span>':'')+(x.qty<0?' · مرتجع'+(x.defect?' (ديفو)':''):'')+'</small></div>'+(x.qty<0?'<label style="font-size:13px"><input type="checkbox" data-df="'+i+'" style="width:auto"'+(x.defect?' checked':'')+'> عيب مصنع</label>':'')+'<span class="q"><button data-m="'+i+'">−</button> <b class="num">'+x.qty+'</b> <button data-p="'+i+'">+</button></span><b class="num" style="width:70px;text-align:left">'+fmt(x.price*x.qty)+'</b><button class="btn sm red" data-x="'+i+'">✕</button></div>').join(''):'<p class="mute" style="text-align:center">امسح الباركود، كل مسحة بتفتح سطر جديد</p>')+
     '<div class="row" style="margin-top:12px"><div><label>خصم</label><input id="ds" type="number" inputmode="decimal" value="'+(S.disc||'')+'"></div><div><label>طريقة الدفع</label><select id="py">'+PAYS.map(p=>'<option value="'+p[0]+'"'+(S.pay===p[0]?' selected':'')+'>'+p[1]+'</option>').join('')+'</select></div><div><label>المدفوع</label><input id="pd" type="number" inputmode="decimal" value="'+(S.paid==null?'':S.paid)+'" placeholder="'+(S.pay==='credit'?'0':fmt(tot))+'"></div></div>'+(S.pay==='credit'&&tot>0?'<p class="mute" style="margin-top:4px;font-size:13px">سيب المدفوع فاضي لو الفاتورة كلها على الحساب</p>':'')+
     (S.pay==='credit'&&tot>0?'<div class="row" style="margin-top:12px;align-items:flex-end"><div style="flex:1"><label>العميل (الآجل)</label><select id="cu"><option value="">اختار العميل…</option>'+(D.customers||[]).map(c=>'<option value="'+c.id+'"'+(S.cust===c.id?' selected':'')+'>'+esc(c.name)+(c.phone?' · '+esc(c.phone):'')+'</option>').join('')+'</select></div><button class="btn" id="nc">+ عميل جديد</button></div>':'')+
@@ -82,9 +82,9 @@ VIEWS.pos=m=>{S.cart=S.cart||[];S.ret=S.ret||false;
       for(const x of c){const k=loc+'|'+x.id;D.stock[k]=(D.stock[k]||0)-x.qty}cache();badg();
       const sale={no:pay.cuid,ts:pay.date,loc,user:D.me.name,items:c,total:tot,disc:S.disc||0,paid:(pay.paid==null?(pay.pay==='credit'?0:tot):pay.paid),pay:pay.pay,custName,off:1};S.cart=[];S.disc=0;S.paid='';receipt(sale)}}
 };
-function receipt(s){const rows=s.items.map(i=>'<tr><td><span class="num">'+V[i.id].barcode+'</span><br>'+esc(vname(i.id))+'</td><td class="num">'+i.qty+' × '+fmt(i.price)+'</td><td class="num">'+fmt(i.price*i.qty)+'</td></tr>').join('');
+function receipt(s){try{sessionStorage.removeItem('nzcart')}catch(e){}const rows=s.items.map(i=>'<tr><td><span class="num">'+V[i.id].barcode+'</span><br>'+esc(vname(i.id))+'</td><td class="num">'+i.qty+' × '+fmt(i.price)+'</td><td class="num">'+fmt(i.price*i.qty)+'</td></tr>').join('');
   modal('<div class="rc" id="rcp"><h3>'+esc(D.settings.shop||'')+'</h3><div style="text-align:center">'+esc(lname(s.loc))+'</div><div>فاتورة رقم: <b>'+s.no+'</b></div>'+(s.off?'<div style="border:1px dashed #000;padding:3px;margin:4px 0">فاتورة أوفلاين، هتترفع لما النت يرجع</div>':'')+'<div>الكاشير: <b>'+esc(s.user)+'</b></div><div>التاريخ: <b>'+dd(s.ts)+'</b></div><div>الوقت: <b>'+tt(s.ts)+'</b></div><hr><table>'+rows+'</table><hr>'+(s.disc?'<div class="l"><span>الخصم</span><span>'+fmt(s.disc)+'</span></div>':'')+'<div class="l"><b>الإجمالي</b><b>'+fmt(s.total)+' ج.م</b></div><div class="l"><span>الدفع</span><span>'+(PAYS.find(p=>p[0]===s.pay)||[])[1]+'</span></div><div class="l"><span>المدفوع</span><span>'+fmt(s.paid)+'</span></div>'+(s.pay==='credit'?'<div class="l"><span>العميل</span><span>'+esc(s.custName||'')+'</span></div><div class="l"><b>المتبقي على العميل</b><b>'+fmt(Math.max(0,s.total-s.paid))+' ج.م</b></div>':'<div class="l"><b>الباقي</b><b>'+fmt(Math.max(0,s.paid-s.total))+' ج.م</b></div>')+'<hr><div style="text-align:center">'+esc(D.settings.footer||'شكراً لزيارتكم')+'</div></div><div class="row" style="margin-top:12px"><button class="btn" id="pr">طباعة</button><button class="btn ghost" id="nw">فاتورة جديدة</button></div>');
-  $('#nw').onclick=()=>{closeModal();render()};$('#pr').onclick=()=>{const w=window.open('','_blank','width=420,height=640');if(!w){toast('اسمح بالنوافذ المنبثقة',1);return}w.document.write('<!doctype html><html dir="rtl"><body style="font-family:Tahoma">'+$('#rcp').outerHTML+'<script>setTimeout(()=>print(),200)<\/script></body></html>');w.document.close()}}
+  $('#nw').onclick=()=>{closeModal();render()};if(S.ap&&Date.now()-S.ap<8000){S.ap=0;setTimeout(()=>$('#pr')&&$('#pr').click(),150)}$('#pr').onclick=()=>{const w=window.open('','_blank','width=420,height=640');if(!w){toast('اسمح بالنوافذ المنبثقة',1);return}w.document.write('<!doctype html><html dir="rtl"><body style="font-family:Tahoma">'+$('#rcp').outerHTML+'<script>setTimeout(()=>print(),200)<\/script></body></html>');w.document.close()}}
 // ---------- customers (آجل) ----------
 function custModal(x,cb){if(typeof x==='function'){cb=x;x=null}x=x||{name:'',phone:'',note:''};
   modal('<h3>'+(x.id?'تعديل عميل':'عميل جديد')+'</h3><div class="f"><label>الاسم</label><input id="cn" value="'+esc(x.name)+'"></div><div class="f" style="margin-top:8px"><label>التليفون</label><input id="cp" inputmode="tel" value="'+esc(x.phone||'')+'"></div><div class="f" style="margin-top:8px"><label>ملاحظة</label><input id="ct" value="'+esc(x.note||'')+'"></div><div class="row" style="margin-top:12px"><button class="btn gold" id="ok">حفظ</button><button class="btn ghost" id="no">إلغاء</button></div>');$('#no').onclick=closeModal;
@@ -342,3 +342,30 @@ function punchModal(){modal('<h3>استيراد ملف البصمة</h3><p class
       code=(r.find(c=>/^\d{1,10}$/.test(String(c).trim()))||'').trim();if(dt&&code)rows.push({code,date:dt[0],time:dt[1]});else bad++}
     $('#pv').innerHTML='<p><b>'+rows.length+'</b> بصمة مفهومة'+(bad?'، '+bad+' سطر اتجاهل (عناوين أو غير مفهوم)':'')+'.</p>';$('#ok').disabled=!rows.length};
   $('#ok').onclick=async()=>{try{const r=await op('importPunches',{rows},false);closeModal();toast('تم: '+r.days+' يوم حضور'+(r.unknown.length?' (أرقام بصمة مش معروفة: '+r.unknown.slice(0,5).join('، ')+')':''),'');render()}catch(e){}}}
+
+// ---------- اختصارات الكيبورد F1..F9 + التلميحات (tooltips) ----------
+// F1 مسح/بحث · F2 خصم · F3 المدفوع · F4 حفظ وطباعة · F5 تحديث (المتصفح) · F6 مرتجع · F7 الدرج · F8 رجوع · F9 جديد
+const SK_FIXED={'#bk':'F8 أو Esc','#fin':'F4','#pr':'F4','#nw':'F9 أو Enter','#ok':'Enter','#no':'Esc','#dr':'F7','#rt':'F6','#ds':'F2','#pd':'F3','#pk input':'F1'};
+const SK_TILE=i=>i<9?String(i+1):i===9?'0':'Shift+'+(i-9);
+function applyTips(){const set=(el,k)=>{if(!el.title||el.title.startsWith('اختصار'))el.title='اختصار: '+k};
+  for(const s in SK_FIXED)document.querySelectorAll(s).forEach(el=>set(el,SK_FIXED[s]));
+  document.querySelectorAll('.tile[data-v]').forEach((el,i)=>i<19&&set(el,SK_TILE(i)));
+  const g=document.querySelector('#m .btn.gold:not(#fin):not(.big)');if(g&&view!=='home')set(g,'F9');
+  const f=document.querySelector('#m input:not([type=checkbox]):not([type=date]):not([type=time]):not([type=number])');if(f&&view!=='pos')set(f,'F1');
+  document.querySelectorAll('#modal .btn.gold').forEach((el,i)=>i===0&&!el.id&&set(el,'Enter'))}
+new MutationObserver(()=>{clearTimeout(applyTips.t);applyTips.t=setTimeout(applyTips,60)}).observe(document.body,{childList:true,subtree:true});
+const typingNow=()=>{const x=document.activeElement;return !!x&&((x.tagName==='INPUT'&&!['checkbox','radio','button'].includes(x.type))||x.tagName==='TEXTAREA'||x.tagName==='SELECT')};
+const visible=el=>!!el&&el.offsetParent!==null&&!el.disabled;
+document.addEventListener('keydown',e=>{if(!D||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey)return;const k=e.key,c=e.code,mod=$('#modal'),rc=$('#rcp');
+  const go=el=>{if(visible(el)){e.preventDefault();el.click();return true}if(/^F\d/.test(k))e.preventDefault();return false};
+  const foc=i=>{if(visible(i)){e.preventDefault();i.focus();i.select&&i.select()}else if(/^F\d/.test(k))e.preventDefault()};
+  if(k==='F5')return; // تحديث الصفحة: سلوك المتصفح (الفاتورة المفتوحة بتفضل)
+  if(rc){if(k==='F4')go($('#pr'));else if(k==='F9'||k==='Escape'||k==='Enter')go($('#nw'));else if(/^F\d/.test(k))e.preventDefault();return}
+  if(mod&&mod.innerHTML){if(k==='Escape'){e.preventDefault();$('#modal #no')?$('#modal #no').click():closeModal()}
+    else if(k==='Enter'&&!e.target.closest('textarea,select,button,a')){go($('#modal #ok')||$('#modal .btn.gold'))}else if(/^F\d/.test(k))e.preventDefault();return}
+  if(k==='Escape'||k==='F8'){if(view!=='home')go($('#bk'));else if(k==='F8')e.preventDefault();return}
+  if(k==='F1'){foc($('#pk input')||document.querySelector('#m input:not([type=checkbox]):not([type=date]):not([type=time]):not([type=number])'));return}
+  if(k==='F9'){if(view!=='pos')go(document.querySelector('#m .btn.gold:not(#fin):not(.big)'));else e.preventDefault();return}
+  if(view==='pos'){if(k==='F2')foc($('#ds'));else if(k==='F3')foc($('#pd'));else if(k==='F4'){S.ap=Date.now();if(!go($('#fin')))S.ap=0}else if(k==='F6')go($('#rt'));else if(k==='F7')go($('#dr'));else if(/^F\d/.test(k))e.preventDefault();return}
+  if(/^F\d/.test(k)){e.preventDefault();return}
+  if(view==='home'&&!typingNow()){const m=/^(?:Digit|Numpad)(\d)$/.exec(c);if(m){let i=(+m[1]+9)%10;if(e.shiftKey)i+=10;const t=document.querySelectorAll('.tile[data-v]')[i];if(t){e.preventDefault();t.click()}}}});
