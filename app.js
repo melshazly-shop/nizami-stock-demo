@@ -53,8 +53,8 @@ function login(a){a.innerHTML='<div class="login"><div class="logo">نظامي �
   if(S.locked)a.insertAdjacentHTML('beforeend','<p style="text-align:center;color:var(--red)">النظام مقفول، محتاج كود تفعيل</p>');
   const go=async()=>{try{const j=await api('/api/login',{username:$('#lu').value.trim(),pin:$('#lp').value});token=j.token;localStorage.ntok=token;await boot()}catch(e){toast(e.message,1)}};$('#lg').onclick=go;$('#lp').onkeydown=e=>{if(e.key==='Enter')go()}}
 const VIEWS={};
-VIEWS.home=m=>{const sc=shortCount();const T=[['pos','◉','البيع'],['stock','▤','المخزون'],['short','⚠','النواقص',sc?sc+' صنف ناقص':''],['xfer','⇄','تحويل'],['recv','⬇','استلام بضاعة'],['items','✎','الأصناف'],['count','☑','جرد'],['sup','⌂','حسابات الموردين'],['cust','☏','الآجل (عملاء)'],['promo','٪','العروض والعمولات'],['drawer','▤','الخزينة'],['exp','−','المصروفات'],['profit','↗','الأرباح'],['users','☺','المستخدمين'],['staff','☻','الموظفين والمرتبات'],['labels','▥','طباعة ملصقات'],['sret','↩','مرتجع للمورد'],['rep','◔','التقارير']];
-  const mg=isMgr();m.innerHTML=head('أهلاً '+esc(D.me.name))+'<div class="tiles">'+T.filter(t=>mg||['pos','stock'].includes(t[0])).filter(t=>isOwner()||!['sup','profit','users','staff'].includes(t[0])).map(t=>'<div class="tile'+(t[3]?' alert':'')+'" data-v="'+t[0]+'"><span class="ic">'+t[1]+'</span>'+t[2]+(t[3]?'<small>'+t[3]+'</small>':'')+'</div>').join('')+'</div>';
+VIEWS.home=m=>{const sc=shortCount();const T=[['pos','◉','البيع'],['stock','▤','المخزون'],['short','⚠','النواقص',sc?sc+' صنف ناقص':''],['xfer','⇄','تحويل'],['recv','⬇','استلام بضاعة'],['items','✎','الأصناف'],['count','☑','جرد'],['sup','⌂','حسابات الموردين'],['cust','☏','الآجل (عملاء)'],['promo','٪','العروض والعمولات'],['drawer','▤','الخزينة'],['exp','−','المصروفات'],['profit','↗','الأرباح'],['users','☺','المستخدمين'],['staff','☻','الموظفين والمرتبات'],['labels','▥','طباعة ملصقات'],['sret','↩','مرتجع للمورد'],['rep','◔','التقارير'],['wa','✆','ملخص واتس اب']];
+  const mg=isMgr();m.innerHTML=head('أهلاً '+esc(D.me.name))+'<div class="tiles">'+T.filter(t=>mg||['pos','stock'].includes(t[0])).filter(t=>isOwner()||!['sup','profit','users','staff','wa'].includes(t[0])).map(t=>'<div class="tile'+(t[3]?' alert':'')+'" data-v="'+t[0]+'"><span class="ic">'+t[1]+'</span>'+t[2]+(t[3]?'<small>'+t[3]+'</small>':'')+'</div>').join('')+'</div>';
   m.querySelectorAll('[data-v]').forEach(e=>e.onclick=()=>{view=e.dataset.v;render()})};
 // ---------- POS ----------
 const PAYS=[['cash','كاش'],['wallet','محفظة'],['instapay','إنستا باي'],['credit','آجل']];
@@ -233,6 +233,25 @@ function period(k){const n=new Date(),d0=new Date(n.getFullYear(),n.getMonth(),n
 const PER=[['day','اليوم'],['month','الشهر ده'],['all','كل المدة']];
 const perBar=()=>'<div class="row" style="gap:6px;margin:6px 0 10px">'+PER.map(p=>'<button class="btn sm '+((S.per||'month')===p[0]?'gold':'ghost')+'" data-p="'+p[0]+'">'+p[1]+'</button>').join('')+'</div>';
 const perBind=()=>document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{S.per=b.dataset.p;render()});
+
+// ---------- ملخص واتس اب (owner only; nothing is sent by the app, the owner taps send in WhatsApp) ----------
+function waText(r,label){const L=[];const T=r.branches.reduce((a,b)=>({n:a.n+b.invoices,s:a.s+b.sales,cr:a.cr+b.credit,rn:a.rn+b.returns_n,rt:a.rt+b.returns,df:a.df+b.defects,ex:a.ex+b.expenses,lw:a.lw+b.low_n}),{n:0,s:0,cr:0,rn:0,rt:0,df:0,ex:0,lw:0});
+  L.push('*ملخص نظامي ستوك*','التاريخ: '+label,'');
+  L.push('*المبيعات:* '+fmt(T.s)+' ج.م ('+T.n+' فاتورة)');if(T.cr)L.push('منها آجل: '+fmt(T.cr)+' ج.م');
+  L.push('*المرتجعات:* '+(T.rn?T.rn+' ('+fmt(T.rt)+' ج.م)'+(T.df?'، ديفو '+T.df+' قطعة':''):'مفيش'));
+  L.push('*المصروفات:* '+fmt(T.ex)+' ج.م','');
+  for(const b of r.branches){L.push('*'+b.name+'*','مبيعات '+fmt(b.sales)+' ج.م ('+b.invoices+' فاتورة)'+(b.returns_n?'، مرتجع '+fmt(b.returns)+' ج.م':''));
+    const s=b.shift;L.push(!s?'الخزينة: مفيش وردية النهاردة':s.status==='open'?'الخزينة: الوردية لسه مفتوحة (عهدة '+fmt(s.opening)+' ج.م)':'الخزينة: اتقفلت. العد '+fmt(s.counted)+' ج.م، الفرق '+(s.diff>0?'+':'')+fmt(s.diff)+' ج.م')}
+  L.push('');
+  if(T.lw){L.push('*نواقص:* '+T.lw+' صنف تحت الحد');for(const b of r.branches)for(const x of b.low_top)L.push('- '+x.name+' '+(x.size||'')+' '+(x.color||'')+' ('+b.name+'): '+x.bal);const more=T.lw-r.branches.reduce((a,b)=>a+b.low_top.length,0);if(more>0)L.push('و '+more+' صنف تاني')}else L.push('*نواقص:* مفيش');
+  L.push('','*للموردين:* '+fmt(r.supplier_due)+' ج.م'+(r.supplier_paid?' (اتدفع النهاردة '+fmt(r.supplier_paid)+')':''));
+  return L.join('\n')}
+VIEWS.wa=m=>{const td=todayStr();S.wd=S.wd||td;
+  m.innerHTML=head('ملخص واتس اب')+'<div class="card"><div class="f"><label>اليوم</label><input type="date" id="wd" value="'+S.wd+'" max="'+td+'"></div><div id="wb" class="mute">جاري التحميل…</div></div>';
+  $('#wd').onchange=e=>{S.wd=e.target.value||td;render()};
+  (async()=>{try{const [Y,M,Dn]=S.wd.split('-').map(Number),d0=new Date(Y,M-1,Dn);const r=await op('daySummary',{from:d0.toISOString(),to:new Date(Y,M-1,Dn+1).toISOString()},false);
+    const t=waText(r,Dn+'/'+M+'/'+Y);$('#wb').className='';$('#wb').innerHTML='<pre id="wt" style="white-space:pre-wrap;direction:rtl;text-align:right;font:inherit;background:#f7f5f0;border-radius:12px;padding:12px;margin:0 0 12px">'+esc(t)+'</pre><p class="mute" style="font-size:13px;margin:0 0 10px">الرسالة مش بتتبعت لوحدها. هتفتح واتساب وانت تختار الشخص وتدوس إرسال.</p><div class="row" style="gap:8px;flex-wrap:wrap"><a class="btn big" id="ws" style="text-decoration:none;text-align:center;flex:1" target="_blank" rel="noopener" href="https://wa.me/?text='+encodeURIComponent(t)+'">ابعت على واتساب</a><button class="btn ghost" id="wc">نسخ</button></div>';
+    $('#wc').onclick=async()=>{try{await navigator.clipboard.writeText(t);toast('تم النسخ')}catch(e){const r=document.createRange();r.selectNodeContents($('#wt'));const s=getSelection();s.removeAllRanges();s.addRange(r);toast('حدد واختار نسخ',1)}}}catch(e){$('#wb').textContent=e.message}})()};
 // ---------- Supplier accounts ----------
 VIEWS.sup=m=>{m.innerHTML=head('حسابات الموردين','<button class="btn gold sm" id="ns">+ مورد</button>')+'<div class="card"><div class="tw" id="tb">جاري التحميل…</div></div>';
   $('#ns').onclick=()=>{modal('<h3>مورد جديد</h3><div class="f"><label>الاسم</label><input id="sn"></div><div class="f" style="margin-top:8px"><label>النوع</label><select id="sk"><option value="factory">مصنع</option><option value="office">مكتب</option></select></div><div class="row" style="margin-top:12px"><button class="btn gold" id="ok">حفظ</button><button class="btn ghost" id="no">إلغاء</button></div>');$('#no').onclick=closeModal;$('#ok').onclick=async()=>{try{await op('addSupplier',{name:$('#sn').value,kind:$('#sk').value});closeModal();render()}catch(e){}}};
