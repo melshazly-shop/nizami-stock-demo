@@ -272,5 +272,20 @@ function make(file){
     return{opened_at:s.opened_at,opening:s.opening,...t}};
   api.shifts=(u,{location,limit})=>{need(u,'manager');let w='1=1';const a=[];if(u.role!=='owner'&&u.location_id){w+=' AND s.location_id=?';a.push(u.location_id)}if(location){w+=' AND s.location_id=?';a.push(location)}
     return q(`SELECT s.*,us.name user,l.name loc FROM shifts s LEFT JOIN users us ON us.id=s.user_id LEFT JOIN locations l ON l.id=s.location_id WHERE ${w} ORDER BY s.opened_at DESC LIMIT ?`,...a,+(limit||100)).map(s=>s.status==='open'?{...s,...shiftTotals(s),counted:undefined,diff:undefined}:s)};
+  api.addLocation=(u,{name,type})=>tx(()=>{need(u,'owner');name=String(name||'').trim();if(!name)err('اكتب اسم المكان');if(!['branch','warehouse'].includes(type))err('النوع غلط');if(one('SELECT 1 x FROM locations WHERE name=?',name))err('المكان موجود');const id=uid();run('INSERT INTO locations(id,name,type) VALUES(?,?,?)',id,name,type);log(u,'مكان جديد',name);return{id}});
+  api.daySummary=(u,{from,to})=>{need(u,'owner');if(!from||!to)err('التاريخ ناقص');const r2=x=>Math.round((+x||0)*100)/100;
+    const br=q("SELECT id,name FROM locations WHERE active=1 AND type='branch' ORDER BY name").map(l=>{
+      const s=one("SELECT COUNT(*) n,COALESCE(SUM(total),0) t,COALESCE(SUM(CASE WHEN pay='credit' THEN total ELSE 0 END),0) cr FROM sales WHERE location_id=? AND ts>=? AND ts<? AND total>0",l.id,from,to);
+      const rt=one("SELECT COUNT(*) n,COALESCE(-SUM(total),0) t FROM sales WHERE location_id=? AND ts>=? AND ts<? AND total<0",l.id,from,to);
+      const df=one("SELECT COALESCE(SUM(sl.qty),0) n FROM sale_lines sl JOIN sales s ON s.id=sl.sale_id WHERE s.location_id=? AND s.ts>=? AND s.ts<? AND s.total<0 AND sl.defect=1",l.id,from,to);
+      const ex=one("SELECT COALESCE(SUM(amount),0) a FROM expenses WHERE location_id=? AND ts>=? AND ts<?",l.id,from,to);
+      const sh=one("SELECT status,opening,counted,expected,diff FROM shifts WHERE location_id=? AND opened_at<? AND (closed_at IS NULL OR closed_at>=?) ORDER BY opened_at DESC LIMIT 1",l.id,to,from);
+      const low=api.shortages(l.id);
+      return{id:l.id,name:l.name,invoices:s.n,sales:r2(s.t),credit:r2(s.cr),cash:r2(s.t-s.cr),returns_n:rt.n,returns:r2(rt.t),defects:df.n,expenses:r2(ex.a),
+        shift:sh?{status:sh.status,opening:r2(sh.opening),counted:sh.counted==null?null:r2(sh.counted),diff:sh.diff==null?null:r2(sh.diff)}:null,
+        low_n:low.length,low_top:low.slice(0,5).map(x=>({name:x.name,size:x.size,color:x.color,bal:x.bal}))}});
+    const sup=api.supplierBalances(u).reduce((a,x)=>a+Math.max(0,x.balance),0);
+    const sp=one("SELECT COALESCE(SUM(amount),0) a FROM supplier_txn WHERE kind='payment' AND ts>=? AND ts<?",from,to);
+    return{branches:br,supplier_due:r2(sup),supplier_paid:r2(sp.a)}};
   return api}
 module.exports={make,UErr,hash,uid};
