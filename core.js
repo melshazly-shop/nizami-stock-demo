@@ -302,10 +302,11 @@ function make(file){
   const mf=n=>(Math.round((+n||0)*100)/100).toLocaleString('en-US');
   api.ask=(u,j={})=>{
     const raw=String(j.q||''),t=an(raw),from=j.from||'0',to=j.to||'9';
-    const L=u.role==='owner'?(j.location||null):(u.location_id||null);
-    const CL=L||((one("SELECT id FROM locations WHERE active=1 ORDER BY type DESC,name LIMIT 1")||{}).id);
+    const L=u.role==='owner'?null:(u.location_id||null);
+    const CL=j.location||u.location_id||((one("SELECT id FROM locations WHERE active=1 ORDER BY type DESC,name LIMIT 1")||{}).id);
     const lw=c=>L?' AND '+c+'=?':'',la=L?[L]:[];
     const ln=L?((one('SELECT name FROM locations WHERE id=?',L)||{}).name||''):'كل الفروع';
+    const lnB=((one('SELECT name FROM locations WHERE id=?',CL)||{}).name||'');
     const per=j.label||'كل المدة';
     const has=(...w)=>w.some(x=>t.includes(x));
     const T=(title,text,cols,rows,tot,note)=>({ok:1,title,text:text||'',cols:cols||[],rows:rows||[],tot:tot||null,note:note||''});
@@ -317,12 +318,12 @@ function make(file){
     if(has('راكد','راكن','مش بيتبيع','مش بتتبيع','بايعه قليل')){
       const cut=new Date(Date.now()-30*864e5).toISOString();
       const rows=q(`SELECT p.name,v.size,v.color,COALESCE((SELECT SUM(qty) FROM moves m WHERE m.variant_id=v.id AND m.location_id=?),0) bal FROM variants v JOIN products p ON p.id=v.product_id WHERE COALESCE((SELECT SUM(qty) FROM moves m WHERE m.variant_id=v.id AND m.location_id=?),0)>0 AND NOT EXISTS(SELECT 1 FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE l.variant_id=v.id AND s.ts>=? AND s.location_id=?) ORDER BY p.name,v.size`,CL,CL,cut,CL);
-      return T('الأصناف الراكدة — '+ln,'في '+rows.length+' صنف/مقاس عندهم رصيد ومباعتوش في آخر 30 يوم.'+cnt(rows.length,15),['الصنف','المقاس','اللون','الرصيد'],rows.slice(0,15).map(r=>[r.name,r.size,r.color||'',r.bal]),null,'لو عايز تصرفهم: مرتجع للمورد بسبب "صنف راكد" أو تخفيض.');
+      return T('الأصناف الراكدة — '+lnB,'في '+rows.length+' صنف/مقاس عندهم رصيد ومباعتوش في آخر 30 يوم.'+cnt(rows.length,15),['الصنف','المقاس','اللون','الرصيد'],rows.slice(0,15).map(r=>[r.name,r.size,r.color||'',r.bal]),null,'لو عايز تصرفهم: مرتجع للمورد بسبب "صنف راكد" أو تخفيض.');
     }
     // 2) النواقص
     if(has('ناقص','نواقص','نقص','تحت الحد')){
       const r=api.shortages(CL);
-      return T('النواقص — '+ln,'في '+r.length+' صنف/مقاس تحت الحد الأدنى في '+ln+'.'+cnt(r.length,15),['الصنف','المقاس','اللون','المتاح','المطلوب'],r.slice(0,15).map(x=>[x.name,x.size,x.color||'',x.bal,x.need]));
+      return T('النواقص — '+lnB,'في '+r.length+' صنف/مقاس تحت الحد الأدنى في '+lnB+'.'+cnt(r.length,15),['الصنف','المقاس','اللون','المتاح','المطلوب'],r.slice(0,15).map(x=>[x.name,x.size,x.color||'',x.bal,x.need]));
     }
     // 3) مرتجع للمورد
     if(has('مرتجع','مرتجعات')){
@@ -386,7 +387,7 @@ function make(file){
       if(!vids||!vids.length)return{ok:1,title:'رصيد صنف',text:'مش لاقي الصنف ده. اكتب جزء من اسم الصنف أو الباركود بالظبط.',examples:['كام في المخزن من فستان','كام في المخزن من عباية','النواقص']};
       const rows=vids.map(id=>{const v=one('SELECT * FROM variants WHERE id=?',id);return[v.size,v.color||'',v.barcode||'',stock(CL,id)]});
       const tot=rows.reduce((a,x)=>a+x[3],0);
-      return T('رصيد: '+pname+' — '+ln,'الإجمالي '+tot+' قطعة في '+ln+'.',['المقاس','اللون','الباركود','الرصيد'],rows,['الإجمالي','','',tot]);
+      return T('رصيد: '+pname+' — '+lnB,'الإجمالي '+tot+' قطعة في '+lnB+'.',['المقاس','اللون','الباركود','الرصيد'],rows,['الإجمالي','','',tot]);
     }
     // 12) المبيعات
     if(has('مبيعات','بعت','بعنا','ايراد','فاتوره','فواتير','كسبنا','دخل')){
