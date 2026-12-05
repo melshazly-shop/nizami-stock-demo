@@ -167,6 +167,17 @@ function make(file){
     run('INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,method,user_id) VALUES(?,?,?,?,?,?,?,?,?)',uid(),now(),supplier,'payment',a,'دفعة',note||'',method||'cash',u.id);log(u,'دفعة مورد',supplier+' '+a);return{ok:1}});
   api.supplierInvoice=(u,{supplier,amount,ref,note})=>tx(()=>{need(u,'owner');if(!one('SELECT 1 x FROM suppliers WHERE id=?',supplier))err('المورد غير موجود');const a=money(amount);
     run('INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,user_id) VALUES(?,?,?,?,?,?,?,?)',uid(),now(),supplier,'invoice',a,ref||'فاتورة','' +(note||''),u.id);log(u,'فاتورة مورد',supplier+' '+a);return{ok:1}});
+  api.supplierInvoiceLines=(u,{supplier,ref,note,location,lines})=>tx(()=>{need(u,'owner');
+    if(!one('SELECT 1 x FROM suppliers WHERE id=?',supplier))err('المورد غير موجود');
+    const ls=(lines||[]).map(l=>({variant_id:l.variantId||null,name:String(l.name||'').trim(),qty:+l.qty||0,cost:l.cost===''||l.cost==null?null:+l.cost}));
+    if(!ls.length)err('ضيف سطر واحد على الأقل');let tot=0;
+    for(const l of ls){if(!(l.qty>0))err('الكمية لازم أكبر من صفر');if(l.cost==null||!(l.cost>=0))err('اكتب سعر الشراء');if(!l.variant_id&&!l.name)err('اختار الصنف أو اكتب اسمه');tot+=l.qty*l.cost}
+    tot=Math.round(tot*100)/100;const id=uid();
+    run('INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,user_id,location_id) VALUES(?,?,?,?,?,?,?,?,?)',id,now(),supplier,'invoice',tot,String(ref||'').trim()||'فاتورة يدوية',String(note||'').trim(),u.id,location||u.location_id||null);
+    for(const l of ls)run('INSERT INTO supplier_inv_lines(txn_id,variant_id,name,qty,cost) VALUES(?,?,?,?,?)',id,l.variant_id,l.name,l.qty,l.cost);
+    log(u,'فاتورة شراء يدوية',supplier+' '+tot+' ('+ls.length+' سطر)');return{id,total:tot,lines:ls.length}});
+  api.invoiceLines=(u,{id})=>{need(u,'owner');const t=one("SELECT id,ts,ref,note,amount,supplier_id FROM supplier_txn WHERE id=? AND kind='invoice'",id);if(!t)return{lines:[],total:0};
+    return{id:t.id,ts:t.ts,ref:t.ref,note:t.note,total:t.amount,lines:q('SELECT variant_id vid,name,qty,cost FROM supplier_inv_lines WHERE txn_id=? ORDER BY id',id)}};
   api.addSupplier=(u,{name,kind,phone})=>tx(()=>{need(u,'owner');name=String(name||'').trim();if(!name)err('اكتب اسم المورد');if(one('SELECT 1 x FROM suppliers WHERE name=?',name))err('المورد موجود');const id=uid();run('INSERT INTO suppliers(id,name,kind,phone) VALUES(?,?,?,?)',id,name,kind||'factory',phone||'');return{id}});
   api.addExpense=(u,{location,category,amount,note})=>tx(()=>{need(u,'manager');location=location||u.location_id;loc(location);const a=money(amount);if(!category)err('اختار نوع المصروف');
     run('INSERT INTO expenses(id,ts,location_id,category,amount,note,user_id) VALUES(?,?,?,?,?,?,?)',uid(),now(),location,category,a,note||'',u.id);log(u,'مصروف',category+' '+a);return{ok:1}});
