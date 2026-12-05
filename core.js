@@ -142,7 +142,7 @@ function make(file){
     for(const id of ids){const v=variant(id);const cur=stock(location,id),cn=seen[id]||0;if(cn!==cur)diffs.push({variantId:id,system:cur,counted:cn,diff:cn-cur})}
     if(!preview){for(const d of diffs)move({loc:location,v:d.variantId,qty:d.diff,kind:'count_adj',user:u.id,reason:'جرد'});log(u,'جرد',diffs.length+' فرق')}
     return{diffs,applied:preview?0:diffs.length}});
-  api.supplierReturnBatch=(u,{location,supplier,items,reason})=>tx(()=>{need(u,'manager');if(!supplier)err('اختار المورد');if(!items||!items.length)err('مفيش أصناف');
+  api.supplierReturnBatch=(u,{location,supplier,items,reason})=>tx(()=>{need(u,'manager');if(reason!=='ديفو'&&reason!=='صنف راكد')err('اختار سبب المرتجع');if(!supplier)err('اختار المورد');if(!items||!items.length)err('مفيش أصناف');
     for(const i of items)api.supplierReturn(u,{location,variantId:i.variantId,qty:i.qty,supplier,reason});return{ok:items.length}});
   api.importItems=(u,{location,rows})=>tx(()=>{need(u,'manager');if(location)loc(location);if(!rows||!rows.length)err('الملف فاضي');if(rows.length>5000)err('الملف كبير، قسمه');let np=0,nv=0,uv=0,nq=0;
     const maxBc=()=>one("SELECT COALESCE(MAX(CAST(barcode AS INTEGER)),100000) m FROM variants WHERE barcode GLOB '[0-9]*'").m;
