@@ -312,6 +312,7 @@ function make(file){
     const T=(title,text,cols,rows,tot,note)=>({ok:1,title,text:text||'',cols:cols||[],rows:rows||[],tot:tot||null,note:note||''});
     const unk=()=>({unknown:1,text:'مش فاهم السؤال. جرّب تسأل زي الأمثلة دي:',examples:['مبيعات النهارده','أكتر صنف بيتبيع الشهر ده','كام في المخزن من فستان','النواقص','فواتير الشراء الشهر ده','الربح الشهر ده','مين عليا فلوس','المصروفات الشهر ده']});
     const cnt=(n,max)=>n>max?' (أول '+max+' بس)':'';
+    const fd=v=>{const d=String(v||'').slice(0,10).split('-');return d.length===3?d[2]+'/'+d[1]+'/'+d[0]:String(v||'')};
     const pl=n=>n===1?'فاتورة واحدة':n===2?'فاتورتين':n+(n<=10?' فواتير':' فاتورة');
     if(u.role==='cashier'&&!has('كام في المخزن','المخزن','مخزون','رصيد','كام عندي','ناقص','نواقص','نقص','كام حبه','كام قطعه','مش بيتبيع','راكد'))return T('مش مسموح','الكاشير بيسأل عن المخزون والنواقص بس. مثال: كام في المخزن من فستان، النواقص.');
     // 1) أصناف راكدة
@@ -335,7 +336,7 @@ function make(file){
     if(has('فاتوره شراء','فاتوره الشراء','فواتير شراء','فواتير الشراء','مشتريات','اشتريت','شراء')){
       if(u.role!=='owner')return T('فواتير الشراء','السؤال ده للصاحب بس.');
       const r=api.purchases(u,{from,to,location:L});
-      return T('فواتير الشراء — '+per,'الإجمالي '+mf(r.total)+' ج.م في '+pl(r.rows.length)+' بسعر الشراء.'+cnt(r.rows.length,20),['التاريخ','المورد','البيان','المبلغ'],r.rows.slice(0,20).map(x=>[String(x.ts||'').slice(0,10),x.supplier||'',(x.ref||'')+(x.note?' - '+x.note:''),mf(x.amount)+' ج.م']),r.rows.length?['الإجمالي','','',mf(r.total)+' ج.م']:null);
+      return T('فواتير الشراء — '+per,'الإجمالي '+mf(r.total)+' ج.م في '+pl(r.rows.length)+' بسعر الشراء.'+cnt(r.rows.length,20),['التاريخ','المورد','البيان','المبلغ'],r.rows.slice(0,20).map(x=>[fd(x.ts),x.supplier||'',(x.ref||'')+(x.note?' - '+x.note:''),mf(x.amount)+' ج.م']),r.rows.length?['الإجمالي','','',mf(r.total)+' ج.م']:null);
     }
     // 5) فلوس الموردين
     if(has('مورد','موردين','مستحقات','عليا فلوس','عليا للمورد')){
