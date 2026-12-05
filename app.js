@@ -3,7 +3,7 @@ if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceW
 let D=null,token=localStorage.ntok||'',view=(localStorage.ntok&&sessionStorage.nzview==='pos')?'pos':'home',S={},ON=true,LOC=null;
 const $=s=>document.querySelector(s),esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>(Math.round((+n||0)*100)/100).toLocaleString('en-US');
-const dd=s=>new Date(s).toLocaleDateString('ar-EG',{year:'numeric',month:'2-digit',day:'2-digit'});
+const dd=s=>{const d=new Date(s);if(isNaN(d))return '';const p=n=>String(n).padStart(2,'0');return p(d.getDate())+'/'+p(d.getMonth()+1)+'/'+d.getFullYear()};
 const tt=s=>new Date(s).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true});
 function toast(m,e){const t=$('#toast');t.textContent=m;t.className=e?'e':'';t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',2600)}
 function modal(h){$('#modal').innerHTML='<div class="mbox">'+h+'</div>';$('#modal').onclick=e=>{if(e.target.id==='modal')closeModal()}}
