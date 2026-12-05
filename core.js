@@ -173,13 +173,19 @@ function make(file){
   api.delExpense=(u,{id})=>tx(()=>{need(u,'owner');const e=one('SELECT * FROM expenses WHERE id=?',id);if(!e)err('المصروف مش موجود');run('DELETE FROM expenses WHERE id=?',id);log(u,'مسح مصروف',e.category+' '+e.amount);return{ok:1}});
   api.expenses=(u,{from,to,location})=>{need(u,'manager');const a=[from||'0',to||'9'];let w='ts>=? AND ts<?';if(location){w+=' AND location_id=?';a.push(location)}if(u.role!=='owner'&&u.location_id){w+=' AND location_id=?';a.push(u.location_id)}
     return q('SELECT e.id,e.ts,e.location_id,e.category,e.amount,e.note FROM expenses e WHERE '+w.replace(/ts/g,'e.ts').replace(/location_id/g,'e.location_id')+' ORDER BY e.ts DESC LIMIT 300',...a)};
+  api.purchases=(u,{from,to,location})=>{need(u,'owner');const a=[from||'0',to||'9'];let w="t.kind='invoice' AND t.ts>=? AND t.ts<?";if(location){w+=' AND t.location_id=?';a.push(location)}
+    const rows=q('SELECT t.id,t.ts,t.supplier_id,s.name supplier,s.kind skind,t.ref,t.note,t.amount FROM supplier_txn t LEFT JOIN suppliers s ON s.id=t.supplier_id WHERE '+w+' ORDER BY t.ts DESC LIMIT 500',...a);
+    return{rows,total:rows.reduce((x,r)=>x+r.amount,0)}};
+  api.purchaseLines=(u,{no})=>{need(u,'owner');const r=one('SELECT id,no,ts,location_id,supplier_id,note FROM receipts WHERE no=?',+no);if(!r)return{lines:[],total:0};
+    const lines=q("SELECT variant_id vid,SUM(qty) qty,cost FROM moves WHERE doc_type='receipt' AND doc_id=? AND kind IN('receipt','defect_in') GROUP BY variant_id,cost ORDER BY MIN(id)",r.id);
+    return{no:r.no,ts:r.ts,lines,total:lines.reduce((a,l)=>a+l.qty*(l.cost||0),0)}};
   api.profit=(u,{from,to,location})=>{need(u,'owner');const a=[from||'0',to||'9'];let lw='';if(location){lw=' AND location_id=?';a.push(location)}
     const s=one('SELECT COALESCE(SUM(total),0) revenue,COUNT(*) n FROM sales WHERE ts>=? AND ts<?'+lw,...a);
     const cg=one('SELECT COALESCE(SUM(l.qty*l.cost),0) cogs FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE s.ts>=? AND s.ts<?'+lw.replace('location_id','s.location_id'),...a);
     const ex=one('SELECT COALESCE(SUM(amount),0) expenses FROM expenses WHERE ts>=? AND ts<?'+lw,...a);
     const pay=one("SELECT COALESCE(SUM(amount),0) supplier_paid FROM supplier_txn WHERE kind='payment' AND ts>=? AND ts<?",from||'0',to||'9');
     const bycat=q('SELECT category,SUM(amount) amount FROM expenses WHERE ts>=? AND ts<?'+lw+' GROUP BY category ORDER BY 2 DESC',...a);
-    return{revenue:s.revenue,invoices:s.n,cogs:cg.cogs,gross:s.revenue-cg.cogs,expenses:ex.expenses,net:s.revenue-cg.cogs-ex.expenses,supplier_paid:pay.supplier_paid,bycat}};
+    const pur=one("SELECT COALESCE(SUM(amount),0) p FROM supplier_txn WHERE kind='invoice' AND ts>=? AND ts<?"+lw,...a).p;return{revenue:s.revenue,invoices:s.n,cogs:cg.cogs,purchases:pur,gross:s.revenue-cg.cogs,expenses:ex.expenses,net:s.revenue-cg.cogs-ex.expenses,supplier_paid:pay.supplier_paid,bycat}};
   // ---- users management (owner) ----
   api.listUsers=(u)=>{need(u,'owner');return q('SELECT id,username,name,role,location_id,active FROM users ORDER BY role,name')};
   api.saveUser=(u,{id,username,name,role,location_id,pin,active})=>tx(()=>{need(u,'owner');name=String(name||'').trim();username=String(username||'').trim().toLowerCase();
