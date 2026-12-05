@@ -1,6 +1,6 @@
 'use strict';
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('/sw.js').catch(()=>{});
-let D=null,token=localStorage.ntok||'',view='home',S={},ON=true,LOC=null;
+let D=null,token=localStorage.ntok||'',view=(localStorage.ntok&&sessionStorage.nzview==='pos')?'pos':'home',S={},ON=true,LOC=null;
 const $=s=>document.querySelector(s),esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>(Math.round((+n||0)*100)/100).toLocaleString('en-US');
 const dd=s=>new Date(s).toLocaleDateString('ar-EG',{year:'numeric',month:'2-digit',day:'2-digit'});
@@ -25,7 +25,7 @@ addEventListener('online',()=>{ON=true;badg();trySync()});addEventListener('offl
 let V={},P={};const idx=()=>{V={};P={};D.products.forEach(p=>P[p.id]=p);D.variants.forEach(v=>V[v.id]=v)};
 const stock=(l,v)=>D.stock[l+'|'+v]||0,vname=id=>{const v=V[id];return v?P[v.productId].name+' '+v.size+(v.color?' / '+v.color:''):'؟'};
 const isMgr=()=>D.me.role!=='cashier',isOwner=()=>D.me.role==='owner';
-const myLoc=()=>LOC||D.me.location||D.locations.find(l=>l.type==='branch').id;
+const myLoc=()=>{if(!LOC){try{const x=localStorage.nzloc;if(x&&D.locations.some(l=>l.id===x))LOC=x}catch(e){}}return LOC||D.me.location||D.locations.find(l=>l.type==='branch').id};const _unused=()=>D.locations.find(l=>l.type==='branch').id;
 const lname=id=>((D.allLocations.length?D.allLocations:D.locations).find(l=>l.id===id)||{}).name||'';
 function locSel(id,all){const L=all&&D.allLocations.length?D.allLocations:D.locations;return L.length>1?'<select id="'+id+'">'+L.map(l=>'<option value="'+l.id+'"'+(l.id===myLoc()?' selected':'')+'>'+esc(l.name)+'</option>').join('')+'</select>':''}
 function picker(id,onPick,opts={}){const el=$('#'+id);el.innerHTML='<input placeholder="امسح الباركود أو اكتب اسم الصنف" autocomplete="off"><div class="res" style="display:none"></div>';
@@ -41,15 +41,15 @@ async function boot(){const sv=localStorage.ncache;
   if(token){try{D=await api('/api/data');cache()}catch(e){if(e.locked){S.locked=1}else if(e.net&&sv){try{D=JSON.parse(sv)}catch(x){}}}}
   else if(sv&&false){}
   render();trySync()}
-function render(){const a=$('#app');if(!D){login(a);return}idx();
+function render(){try{sessionStorage.nzview=view}catch(e){}const a=$('#app');if(!D){login(a);return}idx();
   const short=D.me.role==='cashier'?0:shortCount();
   a.innerHTML='<div class="top">'+(view!=='home'?'<button class="back" id="bk">›</button>':'')+'<span class="brand" id="br">نظامي ستوك</span><span class="sp"></span>'+(D.locations.length>1?'<select id="gl">'+D.locations.map(l=>'<option value="'+l.id+'"'+(l.id===myLoc()?' selected':'')+'>'+esc(l.name)+'</option>').join('')+'</select>':'<span class="u">'+esc(lname(myLoc()))+'</span>')+'<span class="u">'+esc(D.me.name)+'</span><button class="btn sm ghost" id="lo">خروج</button></div><main id="m"></main>';
   $('#br').onclick=()=>{view='home';render()};if($('#bk'))$('#bk').onclick=()=>{view='home';render()};
-  if($('#gl'))$('#gl').onchange=e=>{LOC=e.target.value;render()};
+  if($('#gl'))$('#gl').onchange=e=>{LOC=e.target.value;try{localStorage.nzloc=LOC}catch(x){}render()};
   $('#lo').onclick=()=>{token='';localStorage.ntok='';D=null;view='home';render()};
   (VIEWS[view]||VIEWS.home)($('#m'));badg()}
 function shortCount(){const l=myLoc();let n=0;for(const v of D.variants)if((l+'|'+v.id) in D.stock&&stock(l,v.id)<=v.minQty)n++;return n}
-function login(a){a.innerHTML='<div class="login"><div class="logo">نظامي ستوك</div><div class="card"><div style="margin-bottom:10px"><input id="lu" placeholder="اسم المستخدم" value="owner"></div><div style="margin-bottom:12px"><input id="lp" type="password" inputmode="numeric" placeholder="الرقم السري"></div><button class="btn big" id="lg">دخول</button><p class="mute" style="font-size:13px">تجريبي: owner / manager / cashier والرقم 1234</p></div></div>';
+function login(a){a.innerHTML='<div class="login"><div class="logo">نظامي ستوك</div><div class="card"><div style="margin-bottom:10px"><input id="lu" placeholder="اسم المستخدم" value="owner"></div><div style="margin-bottom:12px"><input id="lp" type="password" inputmode="numeric" placeholder="الرقم السري"></div><button class="btn big" id="lg">دخول</button><p class="mute" style="font-size:13px">تجريبي: owner / manager / cashier والرقم 1234<br>فرع التجربة: tajriba والرقم 1234</p></div></div>';
   if(S.locked)a.insertAdjacentHTML('beforeend','<p style="text-align:center;color:var(--red)">النظام مقفول، محتاج كود تفعيل</p>');
   const go=async()=>{try{const j=await api('/api/login',{username:$('#lu').value.trim(),pin:$('#lp').value});token=j.token;localStorage.ntok=token;await boot()}catch(e){toast(e.message,1)}};$('#lg').onclick=go;$('#lp').onkeydown=e=>{if(e.key==='Enter')go()}}
 const VIEWS={};
@@ -61,7 +61,7 @@ const PAYS=[['cash','كاش'],['wallet','محفظة'],['instapay','إنستا ب
 VIEWS.pos=m=>{if(!S.cart){try{S.cart=JSON.parse(sessionStorage.nzcart||'[]').filter(x=>V[x.id])}catch(e){S.cart=[]}}S.ret=S.ret||false;
   m.innerHTML=head(S.ret?'مرتجع / استبدال':'البيع','<label class="fix row" style="gap:6px"><input type="checkbox" id="rt" style="width:auto"'+(S.ret?' checked':'')+'> وضع المرتجع</label> <button class="btn ghost" id="dr" style="padding:8px 14px">▤ الدرج</button>')+'<div class="card"><div id="pk"></div><div class="mute hk" style="font-size:12px;margin-top:6px">F1 مسح · F2 خصم · F3 المدفوع · F4 حفظ وطباعة · F5 تحديث · F6 مرتجع · F7 الدرج · F8 رجوع</div></div><div class="card" id="cart"></div>';
   $('#rt').onchange=e=>{S.ret=e.target.checked;render()};$('#dr').onclick=()=>drawerModal(myLoc(),()=>draw());
-  picker('pk',id=>{const v=V[id],p=P[v.productId];const pr=S.ret?null:promoOf(v.productId);S.cart.push({id,qty:S.ret?-1:1,price:pr?pr.price:p.price,promo:pr?pr.name:null,defect:false});draw()});draw();
+  picker('pk',id=>{const v=V[id],p=P[v.productId];if(ON&&!S.ret&&stock(myLoc(),id)<=0){const o=D.locations.filter(l=>l.id!==myLoc()&&stock(l.id,id)>0).map(l=>l.name);toast('الصنف ده مش متاح في «'+lname(myLoc())+'»'+(o.length?'. موجود في: '+o.join('، ')+'. غيّر الفرع من فوق':''),1);return}const pr=S.ret?null:promoOf(v.productId);S.cart.push({id,qty:S.ret?-1:1,price:pr?pr.price:p.price,promo:pr?pr.name:null,defect:false});draw()});draw();
   function draw(){try{sessionStorage.nzcart=JSON.stringify(S.cart)}catch(e){}const c=S.cart,sub=c.reduce((a,x)=>a+x.price*x.qty,0);S.disc=Math.min(S.disc||0,Math.max(sub,0));const tot=sub-S.disc,paid=(S.paid==null||S.paid==='')?tot:+S.paid;
     $('#cart').innerHTML=(c.length?c.map((x,i)=>'<div class="line"><div class="nm"><b>'+esc(vname(x.id))+'</b><small class="num">'+V[x.id].barcode+' · '+fmt(x.price)+' ج.م'+(x.promo?' · <span style="color:var(--green)">'+esc(x.promo)+'</span>':'')+(x.qty<0?' · مرتجع'+(x.defect?' (ديفو)':''):'')+'</small></div>'+(x.qty<0?'<label style="font-size:13px"><input type="checkbox" data-df="'+i+'" style="width:auto"'+(x.defect?' checked':'')+'> عيب مصنع</label>':'')+'<span class="q"><button data-m="'+i+'">−</button> <b class="num">'+x.qty+'</b> <button data-p="'+i+'">+</button></span><b class="num" style="width:70px;text-align:left">'+fmt(x.price*x.qty)+'</b><button class="btn sm red" data-x="'+i+'">✕</button></div>').join(''):'<p class="mute" style="text-align:center">امسح الباركود، كل مسحة بتفتح سطر جديد</p>')+
     '<div class="row" style="margin-top:12px"><div><label>خصم</label><input id="ds" type="number" inputmode="decimal" value="'+(S.disc||'')+'"></div><div><label>طريقة الدفع</label><select id="py">'+PAYS.map(p=>'<option value="'+p[0]+'"'+(S.pay===p[0]?' selected':'')+'>'+p[1]+'</option>').join('')+'</select></div><div><label>المدفوع</label><input id="pd" type="number" inputmode="decimal" value="'+(S.paid==null?'':S.paid)+'" placeholder="'+(S.pay==='credit'?'0':fmt(tot))+'"></div></div>'+(S.pay==='credit'&&tot>0?'<p class="mute" style="margin-top:4px;font-size:13px">سيب المدفوع فاضي لو الفاتورة كلها على الحساب</p>':'')+
