@@ -176,6 +176,9 @@ function make(file){
     run('INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,user_id,location_id) VALUES(?,?,?,?,?,?,?,?,?)',id,now(),supplier,'invoice',tot,String(ref||'').trim()||'فاتورة يدوية',String(note||'').trim(),u.id,location||u.location_id||null);
     for(const l of ls)run('INSERT INTO supplier_inv_lines(txn_id,variant_id,name,qty,cost) VALUES(?,?,?,?,?)',id,l.variant_id,l.name,l.qty,l.cost);
     log(u,'فاتورة شراء يدوية',supplier+' '+tot+' ('+ls.length+' سطر)');return{id,total:tot,lines:ls.length}});
+  api.dupInvoice=(u,{supplier,amount,days})=>{need(u,'owner');const a=+amount||0;if(!supplier||!(a>0))return null;
+    const since=new Date(Date.now()-(+days||7)*864e5).toISOString();
+    return one("SELECT id,ts,ref,amount FROM supplier_txn WHERE supplier_id=? AND kind='invoice' AND ts>=? AND ABS(amount-?)<0.01 ORDER BY ts DESC LIMIT 1",supplier,since,a)||null};
   api.invoiceLines=(u,{id})=>{need(u,'owner');const t=one("SELECT id,ts,ref,note,amount,supplier_id FROM supplier_txn WHERE id=? AND kind='invoice'",id);if(!t)return{lines:[],total:0};
     return{id:t.id,ts:t.ts,ref:t.ref,note:t.note,total:t.amount,lines:q('SELECT variant_id vid,name,qty,cost FROM supplier_inv_lines WHERE txn_id=? ORDER BY id',id)}};
   api.addSupplier=(u,{name,kind,phone})=>tx(()=>{need(u,'owner');name=String(name||'').trim();if(!name)err('اكتب اسم المورد');if(one('SELECT 1 x FROM suppliers WHERE name=?',name))err('المورد موجود');const id=uid();run('INSERT INTO suppliers(id,name,kind,phone) VALUES(?,?,?,?)',id,name,kind||'factory',phone||'');return{id}});
