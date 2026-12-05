@@ -59,7 +59,7 @@ function make(file){
     let sub=0;const lines=[];const cum={};
     for(const it of items){const v=variant(it.variantId),p=one('SELECT * FROM products WHERE id=?',v.product_id);const qn=+it.qty;if(!qn)continue;
       const price=it.price!=null?+it.price:p.price;
-      if(qn>0){cum[v.id]=(cum[v.id]||0)+qn;if(cum[v.id]>stock(location,v.id)&&!off)err('الكمية غير متاحة: '+p.name+' '+v.size+' '+v.color)}
+      if(qn>0){cum[v.id]=(cum[v.id]||0)+qn;if(cum[v.id]>stock(location,v.id)&&!off){const here=stock(location,v.id);const oth=here<=0?q('SELECT l.name FROM locations l WHERE l.active=1 AND l.id<>? AND (SELECT COALESCE(SUM(m.qty),0) FROM moves m WHERE m.location_id=l.id AND m.variant_id=?)>0',location,v.id).map(l=>l.name):[];err(here<=0&&oth.length?('الصنف ده مش متاح في «'+loc(location).name+'». موجود في: '+oth.join('، ')+'. غيّر الفرع من فوق'):('الكمية غير متاحة: '+p.name+' '+v.size+' '+v.color))}}
       sub+=price*qn;lines.push({v,p,qn,price,defect:it.defect?1:0})}
     const disc=Math.min(Math.max(+discount||0,0),Math.max(sub,0));
     if(sub>0&&disc>sub*CAP[u.role]+1e-9)err('الخصم أكبر من المسموح ليك',u.role==='cashier'?'manager':'owner');
