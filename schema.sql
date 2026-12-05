@@ -36,3 +36,7 @@ CREATE TABLE comm(user_id TEXT PRIMARY KEY,pct REAL DEFAULT 0);
 
 -- stage 6: cash drawer shifts (تقفيل اليوم بعدّ عمياء)
 CREATE TABLE shifts(id TEXT PRIMARY KEY,location_id TEXT,user_id TEXT,opened_at TEXT,closed_at TEXT,opening REAL DEFAULT 0,counted REAL,expected REAL,diff REAL,status TEXT DEFAULT 'open' CHECK(status IN('open','closed')));
+
+-- سطور فواتير الشراء اليدوية (الفاتورة اليدوية مش بتزود المخزن، دخول المخزن من إذن الاستلام بس)
+CREATE TABLE supplier_inv_lines(id INTEGER PRIMARY KEY AUTOINCREMENT,txn_id TEXT,variant_id TEXT,name TEXT,qty REAL,cost REAL);
+CREATE INDEX sil_txn ON supplier_inv_lines(txn_id);
