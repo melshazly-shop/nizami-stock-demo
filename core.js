@@ -293,5 +293,107 @@ function make(file){
     const sup=api.supplierBalances(u).reduce((a,x)=>a+Math.max(0,x.balance),0);
     const sp=one("SELECT COALESCE(SUM(amount),0) a FROM supplier_txn WHERE kind='payment' AND ts>=? AND ts<?",from,to);
     return{branches:br,supplier_due:r2(sup),supplier_paid:r2(sp.a)}};
+  // ---- stage 7: بوت أسئلة داخل النظام (كلمات مفتاحية + SQL على نفس الداتا؛ بدون إنترنت وبدون موديل AI) ----
+  const an=s=>String(s==null?'':s).toLowerCase()
+    .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'')
+    .replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ئ/g,'ي').replace(/ؤ/g,'و').replace(/ة/g,'ه')
+    .replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0))
+    .replace(/[^0-9a-z\u0600-\u06FF ]+/g,' ').replace(/\s+/g,' ').trim();
+  const mf=n=>(Math.round((+n||0)*100)/100).toLocaleString('en-US');
+  api.ask=(u,j={})=>{
+    const raw=String(j.q||''),t=an(raw),from=j.from||'0',to=j.to||'9';
+    const L=u.role==='owner'?(j.location||null):(u.location_id||null);
+    const CL=L||((one("SELECT id FROM locations WHERE active=1 ORDER BY type DESC,name LIMIT 1")||{}).id);
+    const lw=c=>L?' AND '+c+'=?':'',la=L?[L]:[];
+    const ln=L?((one('SELECT name FROM locations WHERE id=?',L)||{}).name||''):'كل الفروع';
+    const per=j.label||'كل المدة';
+    const has=(...w)=>w.some(x=>t.includes(x));
+    const T=(title,text,cols,rows,tot,note)=>({ok:1,title,text:text||'',cols:cols||[],rows:rows||[],tot:tot||null,note:note||''});
+    const unk=()=>({unknown:1,text:'مش فاهم السؤال. جرّب تسأل زي الأمثلة دي:',examples:['مبيعات النهارده','أكتر صنف بيتبيع الشهر ده','كام في المخزن من فستان','النواقص','فواتير الشراء الشهر ده','الربح الشهر ده','مين عليا فلوس','المصروفات الشهر ده']});
+    const cnt=(n,max)=>n>max?' (أول '+max+' بس)':'';
+    const pl=n=>n===1?'فاتورة واحدة':n===2?'فاتورتين':n+(n<=10?' فواتير':' فاتورة');
+    if(u.role==='cashier'&&!has('كام في المخزن','المخزن','مخزون','رصيد','كام عندي','ناقص','نواقص','نقص','كام حبه','كام قطعه','مش بيتبيع','راكد'))return T('مش مسموح','الكاشير بيسأل عن المخزون والنواقص بس. مثال: كام في المخزن من فستان، النواقص.');
+    // 1) أصناف راكدة
+    if(has('راكد','راكن','مش بيتبيع','مش بتتبيع','بايعه قليل')){
+      const cut=new Date(Date.now()-30*864e5).toISOString();
+      const rows=q(`SELECT p.name,v.size,v.color,COALESCE((SELECT SUM(qty) FROM moves m WHERE m.variant_id=v.id AND m.location_id=?),0) bal FROM variants v JOIN products p ON p.id=v.product_id WHERE COALESCE((SELECT SUM(qty) FROM moves m WHERE m.variant_id=v.id AND m.location_id=?),0)>0 AND NOT EXISTS(SELECT 1 FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE l.variant_id=v.id AND s.ts>=? AND s.location_id=?) ORDER BY p.name,v.size`,CL,CL,cut,CL);
+      return T('الأصناف الراكدة — '+ln,'في '+rows.length+' صنف/مقاس عندهم رصيد ومباعتوش في آخر 30 يوم.'+cnt(rows.length,15),['الصنف','المقاس','اللون','الرصيد'],rows.slice(0,15).map(r=>[r.name,r.size,r.color||'',r.bal]),null,'لو عايز تصرفهم: مرتجع للمورد بسبب "صنف راكد" أو تخفيض.');
+    }
+    // 2) النواقص
+    if(has('ناقص','نواقص','نقص','تحت الحد')){
+      const r=api.shortages(CL);
+      return T('النواقص — '+ln,'في '+r.length+' صنف/مقاس تحت الحد الأدنى في '+ln+'.'+cnt(r.length,15),['الصنف','المقاس','اللون','المتاح','المطلوب'],r.slice(0,15).map(x=>[x.name,x.size,x.color||'',x.bal,x.need]));
+    }
+    // 3) مرتجع للمورد
+    if(has('مرتجع','مرتجعات')){
+      const rows=q("SELECT COALESCE(s.name,'بدون مورد') supplier,SUM(m.qty) q,SUM(m.qty*COALESCE(m.cost,0)) v FROM moves m LEFT JOIN suppliers s ON s.id=m.supplier_id WHERE m.kind='supplier_return' AND m.ts>=? AND m.ts<?"+lw('m.location_id')+" GROUP BY m.supplier_id ORDER BY 2 DESC",from,to,...la);
+      const tq=rows.reduce((a,x)=>a+x.q,0),tv=rows.reduce((a,x)=>a+x.v,0);
+      return T('مرتجعات الموردين — '+per,'رجعت '+tq+' قطعة بقيمة '+mf(tv)+' ج.م في '+per+'.',['المورد','القطع','القيمة'],rows.map(x=>[x.supplier,x.q,mf(x.v)+' ج.م']),rows.length?['الإجمالي',tq,mf(tv)+' ج.م']:null);
+    }
+    // 4) فواتير الشراء
+    if(has('فاتوره شراء','فاتوره الشراء','فواتير شراء','فواتير الشراء','مشتريات','اشتريت','شراء')){
+      if(u.role!=='owner')return T('فواتير الشراء','السؤال ده للصاحب بس.');
+      const r=api.purchases(u,{from,to,location:L});
+      return T('فواتير الشراء — '+per,'الإجمالي '+mf(r.total)+' ج.م في '+pl(r.rows.length)+' بسعر الشراء.'+cnt(r.rows.length,20),['التاريخ','المورد','البيان','المبلغ'],r.rows.slice(0,20).map(x=>[String(x.ts||'').slice(0,10),x.supplier||'',(x.ref||'')+(x.note?' - '+x.note:''),mf(x.amount)+' ج.م']),r.rows.length?['الإجمالي','','',mf(r.total)+' ج.م']:null);
+    }
+    // 5) فلوس الموردين
+    if(has('مورد','موردين','مستحقات','عليا فلوس','عليا للمورد')){
+      if(u.role!=='owner')return T('حسابات الموردين','السؤال ده للصاحب بس.');
+      const r=api.supplierBalances(u).filter(x=>x.balance>0.009).sort((a,b)=>b.balance-a.balance);
+      return T('فلوس الموردين','إجمالي اللي عليك للموردين '+mf(r.reduce((a,x)=>a+x.balance,0))+' ج.م.',['المورد','عليه'],r.map(x=>[x.name,mf(x.balance)+' ج.م']));
+    }
+    // 6) الآجل (عملاء)
+    if(has('عميل','عملا','اجل','عليهم فلوس','ليا فلوس')){
+      if(u.role==='cashier')return T('الآجل','السؤال ده للمدير أو الصاحب بس.');
+      const r=api.customerBalances(u).filter(x=>x.balance>0.009).sort((a,b)=>b.balance-a.balance);
+      return T('الآجل (عملاء)','إجمالي اللي على العملاء '+mf(r.reduce((a,x)=>a+x.balance,0))+' ج.م.',['العميل','عليه'],r.map(x=>[x.name+(x.phone?' - '+x.phone:''),mf(x.balance)+' ج.م']));
+    }
+    // 7) المصروفات
+    if(has('مصروف','مصروفات','صرفت')){
+      if(u.role==='cashier')return T('المصروفات','السؤال ده للمدير أو الصاحب بس.');
+      const r=api.expenses(u,{from,to,location:L});
+      const tot=r.reduce((a,x)=>a+x.amount,0),by={};r.forEach(x=>by[x.category]=(by[x.category]||0)+x.amount);
+      return T('المصروفات — '+per,'صرفت '+mf(tot)+' ج.م في '+r.length+' مصروف.',['النوع','المبلغ'],Object.keys(by).map(k=>[k,mf(by[k])+' ج.م']),r.length?['الإجمالي',mf(tot)+' ج.م']:null);
+    }
+    // 8) الربح
+    if(has('ربح','ارباح','مكسب','صافي')){
+      if(u.role!=='owner')return T('الأرباح','السؤال ده للصاحب بس.');
+      const p=api.profit(u,{from,to,location:L});
+      return T('الربح — '+per,'صافي الربح '+mf(p.net)+' ج.م: مبيعات '+mf(p.revenue)+' في '+pl(p.invoices)+'، تكلفة البضاعة '+mf(p.cogs)+'، مصروفات '+mf(p.expenses)+'.',['البند','المبلغ'],[['المبيعات ('+pl(p.invoices)+')',mf(p.revenue)+' ج.م'],['تكلفة البضاعة المباعة',mf(-p.cogs)+' ج.م'],['مجمل الربح',mf(p.gross)+' ج.م'],['المصروفات',mf(-p.expenses)+' ج.م'],['صافي الربح',mf(p.net)+' ج.م']],null,'نفس أرقام شاشة الأرباح بالظبط.');
+    }
+    // 9) مقارنة
+    if(has('قارن','مقارنه')){
+      let f1=+new Date(from),t1=+new Date(to);
+      if(!(f1>0)||!isFinite(t1)||!(t1-f1>0)){t1=Date.now();f1=t1-30*864e5}
+      const span=t1-f1;
+      const a1=one('SELECT COUNT(*) n,COALESCE(SUM(total),0) s FROM sales WHERE ts>=? AND ts<?'+lw('location_id'),new Date(f1).toISOString(),new Date(t1).toISOString(),...la);
+      const a2=one('SELECT COUNT(*) n,COALESCE(SUM(total),0) s FROM sales WHERE ts>=? AND ts<?'+lw('location_id'),new Date(f1-span).toISOString(),new Date(f1).toISOString(),...la);
+      const d=a1.s-a2.s,pct=a2.s?Math.round(d/a2.s*1000)/10:0;
+      return T('مقارنة','الفترة الحالية: '+mf(a1.s)+' ج.م ('+pl(a1.n)+'). اللي قبلها: '+mf(a2.s)+' ج.م ('+pl(a2.n)+'). '+(a2.s?'الفرق: '+(d>=0?'+':'')+mf(d)+' ج.م ('+(pct>=0?'+':'')+pct+'%).':'مفيش مبيعات في الفترة اللي قبلها، فمفيش مقارنة.'),['الفترة','المبيعات','فواتير'],[['الفترة الحالية',mf(a1.s)+' ج.م',a1.n],['اللي قبلها',mf(a2.s)+' ج.م',a2.n]]);
+    }
+    // 10) أكتر صنف بيتبيع
+    if(has('اكتر','افضل','بيتبيع','بتتبيع','الاكثر مبيع')){
+      const rows=q('SELECT p.name,SUM(l.qty) q,SUM(l.qty*l.price) amt FROM sale_lines l JOIN sales s ON s.id=l.sale_id JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id WHERE s.ts>=? AND s.ts<? AND l.qty>0'+lw('s.location_id')+' GROUP BY p.id ORDER BY 2 DESC LIMIT 10',from,to,...la);
+      if(!rows.length)return T('أكتر صنف بيتبيع','مفيش مبيعات في '+per+'.');
+      return T('أكتر صنف بيتبيع — '+per,'أول صنف: '+rows[0].name+' ('+rows[0].q+' قطعة).',['الصنف','القطع','القيمة'],rows.map(x=>[x.name,x.q,mf(x.amt)+' ج.م']));
+    }
+    // 11) رصيد صنف
+    if(has('كام في المخزن','كام في المخزون','المخزن','مخزون','رصيد','كام عندي','كام حبه','كام قطعه','كام مقاس')){
+      const bc=(raw.match(/\d{5,}/g)||[])[0];let vids=null,pname='';
+      if(bc){const v=one('SELECT * FROM variants WHERE barcode=?',bc);if(v){vids=[v.id];pname=((one('SELECT name FROM products WHERE id=?',v.product_id)||{}).name)||''}}
+      if(!vids){const hit=q('SELECT id,name FROM products').map(p=>{const n=an(p.name),ws=n.split(' ').filter(w=>w.length>=3),m=ws.filter(w=>t.includes(w));return{p,n,ws,m,sc:m.length+(t.includes(n)?3:0)}}).filter(x=>x.m.length).sort((a,b)=>b.sc-a.sc||b.n.length-a.n.length)[0];
+        if(hit){vids=q('SELECT id FROM variants WHERE product_id=?',hit.id).map(x=>x.id);pname=hit.name}}
+      if(!vids||!vids.length)return{ok:1,title:'رصيد صنف',text:'مش لاقي الصنف ده. اكتب جزء من اسم الصنف أو الباركود بالظبط.',examples:['كام في المخزن من فستان','كام في المخزن من عباية','النواقص']};
+      const rows=vids.map(id=>{const v=one('SELECT * FROM variants WHERE id=?',id);return[v.size,v.color||'',v.barcode||'',stock(CL,id)]});
+      const tot=rows.reduce((a,x)=>a+x[3],0);
+      return T('رصيد: '+pname+' — '+ln,'الإجمالي '+tot+' قطعة في '+ln+'.',['المقاس','اللون','الباركود','الرصيد'],rows,['الإجمالي','','',tot]);
+    }
+    // 12) المبيعات
+    if(has('مبيعات','بعت','بعنا','ايراد','فاتوره','فواتير','كسبنا','دخل')){
+      const s=one("SELECT COUNT(*) n,COALESCE(SUM(total),0) t,COALESCE(SUM(CASE WHEN pay='credit' THEN total ELSE 0 END),0) cr,COALESCE(SUM(CASE WHEN total<0 THEN -total ELSE 0 END),0) rt FROM sales WHERE ts>=? AND ts<?"+lw('location_id'),from,to,...la);
+      return T('المبيعات — '+per+' — '+ln,'بعتت '+mf(s.t)+' ج.م في '+pl(s.n)+(s.cr?'، منها آجل '+mf(s.cr)+' ج.م':'')+(s.rt?'، ومرتجعات '+mf(s.rt)+' ج.م':'')+'.',['البند','المبلغ'],[['إجمالي المبيعات',mf(s.t)+' ج.م'],['عدد الفواتير',s.n],['منها آجل',mf(s.cr)+' ج.م'],['المرتجعات',mf(s.rt)+' ج.م']],null,'الرقم ده نفس رقم شاشة الأرباح (المبيعات) لنفس المدة.');
+    }
+    return unk();
+  };
   return api}
 module.exports={make,UErr,hash,uid};
