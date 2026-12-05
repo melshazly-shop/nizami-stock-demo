@@ -53,8 +53,8 @@ function login(a){a.innerHTML='<div class="login"><div class="logo">نظامي �
   if(S.locked)a.insertAdjacentHTML('beforeend','<p style="text-align:center;color:var(--red)">النظام مقفول، محتاج كود تفعيل</p>');
   const go=async()=>{try{const j=await api('/api/login',{username:$('#lu').value.trim(),pin:$('#lp').value});token=j.token;localStorage.ntok=token;await boot()}catch(e){toast(e.message,1)}};$('#lg').onclick=go;$('#lp').onkeydown=e=>{if(e.key==='Enter')go()}}
 const VIEWS={};
-VIEWS.home=m=>{const sc=shortCount();const T=[['pos','◉','البيع'],['stock','▤','المخزون'],['short','⚠','النواقص',sc?sc+' صنف ناقص':''],['xfer','⇄','تحويل'],['recv','⬇','استلام بضاعة'],['items','✎','الأصناف'],['count','☑','جرد'],['sup','⌂','حسابات الموردين'],['purch','▦','فواتير الشراء'],['cust','☏','الآجل (عملاء)'],['promo','٪','العروض والعمولات'],['drawer','▤','الخزينة'],['exp','−','المصروفات'],['profit','↗','الأرباح'],['users','☺','المستخدمين'],['staff','☻','الموظفين والمرتبات'],['labels','▥','طباعة ملصقات'],['sret','↩','مرتجع للمورد'],['rep','◔','التقارير'],['wa','✆','ملخص واتس اب']];
-  const mg=isMgr();m.innerHTML=head('أهلاً '+esc(D.me.name))+'<div class="tiles">'+T.filter(t=>mg||['pos','stock'].includes(t[0])).filter(t=>isOwner()||!['sup','purch','profit','users','staff','wa'].includes(t[0])).map(t=>'<div class="tile'+(t[3]?' alert':'')+'" data-v="'+t[0]+'"><span class="ic">'+t[1]+'</span>'+t[2]+(t[3]?'<small>'+t[3]+'</small>':'')+'</div>').join('')+'</div>';
+VIEWS.home=m=>{const sc=shortCount();const T=[['pos','◉','البيع'],['ask','؟','اسأل النظام'],['stock','▤','المخزون'],['short','⚠','النواقص',sc?sc+' صنف ناقص':''],['xfer','⇄','تحويل'],['recv','⬇','استلام بضاعة'],['items','✎','الأصناف'],['count','☑','جرد'],['sup','⌂','حسابات الموردين'],['purch','▦','فواتير الشراء'],['cust','☏','الآجل (عملاء)'],['promo','٪','العروض والعمولات'],['drawer','▤','الخزينة'],['exp','−','المصروفات'],['profit','↗','الأرباح'],['users','☺','المستخدمين'],['staff','☻','الموظفين والمرتبات'],['labels','▥','طباعة ملصقات'],['sret','↩','مرتجع للمورد'],['rep','◔','التقارير'],['wa','✆','ملخص واتس اب']];
+  const mg=isMgr();m.innerHTML=head('أهلاً '+esc(D.me.name))+'<div class="tiles">'+T.filter(t=>mg||['pos','stock','ask'].includes(t[0])).filter(t=>isOwner()||!['sup','purch','profit','users','staff','wa'].includes(t[0])).map(t=>'<div class="tile'+(t[3]?' alert':'')+'" data-v="'+t[0]+'"><span class="ic">'+t[1]+'</span>'+t[2]+(t[3]?'<small>'+t[3]+'</small>':'')+'</div>').join('')+'</div>';
   m.querySelectorAll('[data-v]').forEach(e=>e.onclick=()=>{view=e.dataset.v;render()})};
 // ---------- POS ----------
 const PAYS=[['cash','كاش'],['wallet','محفظة'],['instapay','إنستا باي'],['credit','آجل']];
@@ -373,3 +373,46 @@ document.addEventListener('keydown',e=>{if(!D||e.defaultPrevented||e.ctrlKey||e.
   if(view==='pos'){if(k==='F2')foc($('#ds'));else if(k==='F3')foc($('#pd'));else if(k==='F4'){S.ap=Date.now();if(!go($('#fin')))S.ap=0}else if(k==='F6')go($('#rt'));else if(k==='F7')go($('#dr'));else if(/^F\d/.test(k))e.preventDefault();return}
   if(/^F\d/.test(k)){e.preventDefault();return}
   if(view==='home'&&!typingNow()){const m=/^(?:Digit|Numpad)(\d)$/.exec(c);if(m){let i=(+m[1]+9)%10;if(e.shiftKey)i+=10;const t=document.querySelectorAll('.tile[data-v]')[i];if(t){e.preventDefault();t.click()}}}});
+// ---------- اسأل النظام (بوت أسئلة: كلمات مفتاحية + نفس الداتا) ----------
+const anT=s=>String(s==null?'':s).toLowerCase()
+  .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,'')
+  .replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ئ/g,'ي').replace(/ؤ/g,'و').replace(/ة/g,'ه')
+  .replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0))
+  .replace(/[^0-9a-z\u0600-\u06FF ]+/g,' ').replace(/\s+/g,' ').trim();
+function askPer(t){const n=new Date(),d0=new Date(n.getFullYear(),n.getMonth(),n.getDate()),D1=864e5;
+  if(/النهارده|النهاردة|اليوم/.test(t))return{per:'day',label:'النهارده',from:d0.toISOString(),to:new Date(d0.getTime()+D1).toISOString()};
+  if(/امبارح|امس|البارحه/.test(t))return{per:'yesterday',label:'امبارح',from:new Date(d0.getTime()-D1).toISOString(),to:d0.toISOString()};
+  if(/الشهر اللي فات|الشهر الماضي/.test(t))return{per:'lastmonth',label:'الشهر اللي فات',from:new Date(n.getFullYear(),n.getMonth()-1,1).toISOString(),to:new Date(n.getFullYear(),n.getMonth(),1).toISOString()};
+  if(/الشهر|شهر/.test(t))return{per:'month',label:'الشهر ده',from:new Date(n.getFullYear(),n.getMonth(),1).toISOString(),to:new Date(n.getFullYear(),n.getMonth()+1,1).toISOString()};
+  if(/اسبوع|جمعه|7 ايام/.test(t))return{per:'week',label:'آخر 7 أيام',from:new Date(d0.getTime()-6*D1).toISOString(),to:new Date(d0.getTime()+D1).toISOString()};
+  if(/السنه|سنه/.test(t))return{per:'year',label:'السنة',from:new Date(n.getFullYear(),0,1).toISOString(),to:new Date(n.getFullYear()+1,0,1).toISOString()};
+  return{per:'all',label:'كل المدة',from:'0',to:'9'}}
+function askLocal(q){const t=anT(q),L=myLoc();
+  if(/ناقص|نواقص|نقص/.test(t)){const rows=D.variants.filter(v=>(L+'|'+v.id) in D.stock&&stock(L,v.id)<=v.minQty);
+    return{ok:1,title:'النواقص — '+lname(L),text:'في '+rows.length+' صنف/مقاس تحت الحد الأدنى في '+lname(L)+'.',cols:['الصنف','المقاس','اللون','المتاح','المطلوب'],rows:rows.slice(0,15).map(v=>[P[v.productId].name,v.size,v.color||'',stock(L,v.id),Math.max(0,v.minQty+1-stock(L,v.id))])}}
+  if(/كام في المخزن|كام في المخزون|مخزون|رصيد|كام عندي|كام حبه|كام قطعه/.test(t)){
+    const bc=(String(q).match(/\d{5,}/g)||[])[0];let vs=[],pn='';
+    if(bc){const v=D.variants.find(x=>x.barcode===bc);if(v){vs=[v];pn=P[v.productId].name}}
+    if(!vs.length){const hit=D.products.map(p=>{const n=anT(p.name),ws=n.split(' ').filter(w=>w.length>=3),m=ws.filter(w=>t.includes(w));return{p,n,m,sc:m.length+(t.includes(n)?3:0)}}).filter(x=>x.m.length).sort((a,b)=>b.sc-a.sc||b.n.length-a.n.length)[0];
+      if(hit){vs=D.variants.filter(v=>v.productId===hit.p.id);pn=hit.p.name}}
+    if(!vs.length)return{ok:1,title:'رصيد صنف',text:'مش لاقي الصنف ده. اكتب جزء من اسم الصنف أو الباركود بالظبط.',examples:['كام في المخزن من فستان','النواقص']};
+    const rows=vs.map(v=>[v.size,v.color||'',v.barcode||'',stock(L,v.id)]),tot=rows.reduce((a,x)=>a+x[3],0);
+    return{ok:1,title:'رصيد: '+pn+' — '+lname(L),text:'الإجمالي '+tot+' قطعة في '+lname(L)+'.',cols:['المقاس','اللون','الباركود','الرصيد'],rows,tot:['الإجمالي','','',tot]}}
+  return null}
+const bubbleHTML=x=>{const tbl=x.cols&&x.cols.length&&x.rows&&x.rows.length?'<div class="tw" style="margin-top:8px"><table><tr>'+x.cols.map(c=>'<th>'+esc(c)+'</th>').join('')+'</tr>'+x.rows.map(r=>'<tr>'+r.map(c=>'<td'+(typeof c==='number'?' class="num"':'')+'>'+esc(c)+'</td>').join('')+'</tr>').join('')+(x.tot?'<tr class="tot">'+x.tot.map(c=>'<td>'+esc(c)+'</td>').join('')+'</tr>':'')+'</table></div>':'';
+  const ex=x.examples&&x.examples.length?'<div style="margin-top:8px">'+x.examples.map(e=>'<span class="chip" data-q="'+esc(e)+'">'+esc(e)+'</span>').join('')+'</div>':'';
+  return '<div class="msg '+(x.who==='me'?'me':'bot')+'"><div class="b">'+(x.title?'<b>'+esc(x.title)+'</b><br>':'')+esc(x.text||'')+(x.note?'<div class="mute" style="font-size:13px;margin-top:6px">'+esc(x.note)+'</div>':'')+tbl+ex+'</div></div>'};
+VIEWS.ask=m=>{
+  if(!S.chat)S.chat=[{who:'bot',text:'اسألني أي حاجة عن الشغل وأنا أرد بالأرقام من نفس داتا النظام. مثال: "مبيعات النهارده" أو "كام في المخزن من فستان".',examples:['مبيعات النهارده','أكتر صنف بيتبيع الشهر ده','النواقص','الربح الشهر ده','فواتير الشراء الشهر ده','مين عليا فلوس']}];
+  m.innerHTML=head('اسأل النظام')+'<div class="card" id="cw"><div id="cl"></div></div><div class="row" style="gap:6px;margin-top:8px"><input id="qi" placeholder="اكتب سؤالك هنا…" autocomplete="off" style="flex:1"><button class="btn gold" id="qs">اسأل</button></div><p class="mute" style="font-size:13px">الشات بيقرأ من نفس بيانات النظام، فالأرقام مطابقة للشاشات. لو النت قطع: أسئلة المخزن والنواقص بس اللي هتشتغل.</p>';
+  const draw=()=>{const cl=$('#cl');cl.innerHTML=S.chat.map(bubbleHTML).join('');cl.querySelectorAll('[data-q]').forEach(e=>e.onclick=()=>go(e.dataset.q));const cw=$('#cw');cw.scrollTop=cw.scrollHeight};
+  const go=async q=>{q=String(q||'').trim();if(!q)return;S.chat.push({who:'me',text:q});draw();
+    let r=null;try{r=askLocal(q)}catch(e){}
+    if(!r){const p=askPer(anT(q));
+      try{const jr=await api('/api/ask',{q,from:p.from,to:p.to,location:myLoc(),per:p.per,label:p.label});r=jr.result}
+      catch(e){r={ok:1,text:e.net?'محتاج اتصال عشان أجاوب على السؤال ده. الأسئلة اللي بتشتغل أوفلاين: كام في المخزن، النواقص.':(e.message||'حصل خطأ')}}}
+    S.chat.push({who:'bot',...(r||{ok:1,text:'حصل خطأ'})});draw()};
+  $('#qs').onclick=()=>{const v=$('#qi').value;$('#qi').value='';go(v)};
+  $('#qi').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const v=$('#qi').value;$('#qi').value='';go(v)}};
+  draw();setTimeout(()=>{try{$('#qi').focus()}catch(e){}},60);
+};
