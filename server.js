@@ -43,6 +43,7 @@ http.createServer((req,res)=>{
       if(!LIC.ok())return send(402,{error:'النظام مقفول. محتاج كود تفعيل',locked:true,lic:LIC.status()});
       dirty=true;const u=C.userByToken((req.headers.authorization||'').replace('Bearer ',''));if(!u)return send(401,{error:'سجل دخول من جديد'});
       if(req.url==='/api/data')return send(200,view(u));
+      if(req.url==='/api/ask')return send(200,{result:C.ask(u,j||{})});
       if(req.url==='/api/op'){const f=OPS[j.op];if(f){const r=f(u,j.data||{});return send(200,{result:r,data:view(u)})}
         const Q={shortages:()=>C.shortages(j.data.location),inventory:()=>C.inventory(j.data.location),defects:()=>C.defectsBySupplier(),supBal:()=>C.supplierBalances(u),users:()=>C.listUsers(u),emps:()=>C.listEmployees(u),payroll:()=>C.payroll(u,j.data),payItems:()=>C.payItems(u,j.data),ledger:()=>C.supplierLedger(u,j.data),purchases:()=>C.purchases(u,j.data||{}),purchaseLines:()=>C.purchaseLines(u,j.data||{}),expenses:()=>C.expenses(u,j.data||{}),profit:()=>C.profit(u,j.data||{}),custBal:()=>C.customerBalances(u),custLedger:()=>C.customerLedger(u,j.data),promos:()=>C.listPromos(u),comms:()=>C.commissions(u,j.data),daySummary:()=>C.daySummary(u,j.data||{}),shiftX:()=>C.shiftX(u,j.data||{}),shifts:()=>C.shifts(u,j.data||{}),curShift:()=>C.currentShift(u,j.data||{})};
         if(Q[j.op])return send(200,{result:Q[j.op]()});return send(400,{error:'عملية غير معروفة'})}
