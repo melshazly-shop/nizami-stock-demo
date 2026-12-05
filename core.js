@@ -13,6 +13,9 @@ function open(file){
   db.exec(fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8').replace(/CREATE TABLE /g,'CREATE TABLE IF NOT EXISTS ').replace(/CREATE INDEX /g,'CREATE INDEX IF NOT EXISTS '));
   db.exec("CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT);CREATE TABLE IF NOT EXISTS seq(k TEXT PRIMARY KEY,n INT);CREATE TABLE IF NOT EXISTS sessions(t TEXT PRIMARY KEY,user_id TEXT)");
   try{db.exec("ALTER TABLE attendance ADD COLUMN leave INTEGER NOT NULL DEFAULT 0")}catch(e){}
+  try{db.exec("ALTER TABLE transfers ADD COLUMN recv_user TEXT")}catch(e){}
+  try{db.exec("ALTER TABLE transfers ADD COLUMN recv_ts TEXT")}catch(e){}
+  db.exec("CREATE TABLE IF NOT EXISTS transfer_lines(id INTEGER PRIMARY KEY AUTOINCREMENT,transfer_id TEXT,variant_id TEXT,qty_sent INT,qty_recv INT)");
   {const mv=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='moves'").get();
    if(mv&&mv.sql&&!mv.sql.includes('emp_out')){db.exec("BEGIN");try{
      db.exec("ALTER TABLE moves RENAME TO moves_old");
@@ -76,10 +79,28 @@ function make(file){
     return{id,no,total,change:Math.max(0,pd-total)}});
 
   api.transfer=(u,{from,to,items})=>tx(()=>{need(u,'manager');loc(from);loc(to);if(from===to)err('نفس المكان');if(!items||!items.length)err('مفيش أصناف');
-    const id=uid(),no=next('tr');run('INSERT INTO transfers(id,no,ts,from_loc,to_loc,status,user_id) VALUES(?,?,?,?,?,?,?)',id,no,now(),from,to,'done',u.id);
-    for(const it of items){const qn=+it.qty;if(!(qn>0))err('الكمية لازم تكون أكبر من صفر');if(qn>stock(from,it.variantId))err('الرصيد مش كفاية للتحويل');
-      move({loc:from,v:it.variantId,qty:-qn,kind:'transfer_out',doc_type:'transfer',doc_id:id,user:u.id});move({loc:to,v:it.variantId,qty:qn,kind:'transfer_in',doc_type:'transfer',doc_id:id,user:u.id})}
-    log(u,'تحويل','إذن '+no);return{id,no}});
+    const id=uid(),no=next('tr');run('INSERT INTO transfers(id,no,ts,from_loc,to_loc,status,user_id) VALUES(?,?,?,?,?,?,?)',id,no,now(),from,to,'transit',u.id);
+    const cum={};
+    for(const it of items){const qn=+it.qty;if(!(qn>0)||!Number.isInteger(qn))err('الكمية لازم تكون رقم صحيح أكبر من صفر');cum[it.variantId]=(cum[it.variantId]||0)+qn;if(cum[it.variantId]>stock(from,it.variantId))err('الرصيد مش كفاية للتحويل');
+      move({loc:from,v:it.variantId,qty:-qn,kind:'transfer_out',doc_type:'transfer',doc_id:id,user:u.id});run('INSERT INTO transfer_lines(transfer_id,variant_id,qty_sent,qty_recv) VALUES(?,?,?,NULL)',id,it.variantId,qn)}
+    log(u,'تحويل (في الطريق)','إذن '+no);return{id,no}});
+  const tLines=id=>q('SELECT l.variant_id vid,l.qty_sent sent,l.qty_recv recv,p.name,v.size,v.color FROM transfer_lines l JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id WHERE l.transfer_id=? ORDER BY l.id',id);
+  api.incoming=(u)=>{need(u,'manager');const own=u.role==='owner'||!u.location_id;
+    const rows=q("SELECT t.id,t.no,t.ts,t.from_loc,t.to_loc,t.user_id,us.name sender FROM transfers t LEFT JOIN users us ON us.id=t.user_id WHERE t.status='transit' ORDER BY t.ts DESC");
+    return rows.filter(t=>own||t.to_loc===u.location_id||t.from_loc===u.location_id).map(t=>({...t,lines:tLines(t.id),canRecv:u.role!=='cashier'&&u.id!==t.user_id&&(own||u.location_id===t.to_loc)}))};
+  api.receiveTransfer=(u,{id,lines})=>tx(()=>{need(u,'manager');const t=one('SELECT * FROM transfers WHERE id=?',id);if(!t)err('التحويل مش موجود');
+    if(t.status!=='transit')err('التحويل ده اتأكد قبل كده');
+    if(t.user_id===u.id)err('اللي عمل التحويل مينفعش يأكد الاستلام بنفسه. لازم مدير الفرع المستقبل');
+    if(!(u.role==='owner'||!u.location_id||u.location_id===t.to_loc))err('تأكيد الاستلام من الفرع المستقبل بس');
+    const given={};for(const l of lines||[])given[l.vid||l.variantId]=l.qty;
+    for(const l of q('SELECT * FROM transfer_lines WHERE transfer_id=?',id)){let r=given[l.variant_id];r=r==null||r===''?l.qty_sent:+r;
+      if(!Number.isInteger(r)||r<0)err('الكمية لازم تكون رقم صحيح من صفر وفوق');if(r>l.qty_sent)err('الكمية المستلمة أكبر من المبعوتة');
+      if(r>0)move({loc:t.to_loc,v:l.variant_id,qty:r,kind:'transfer_in',doc_type:'transfer',doc_id:id,user:u.id});
+      run('UPDATE transfer_lines SET qty_recv=? WHERE id=?',r,l.id)}
+    run("UPDATE transfers SET status='done',recv_user=?,recv_ts=? WHERE id=?",u.id,now(),id);
+    log(u,'استلام تحويل','إذن '+t.no);return{ok:1}});
+  api.transferDiffs=(u,{from,to}={})=>{need(u,'owner');
+    return q("SELECT t.no,t.ts,t.recv_ts,t.from_loc,t.to_loc,us.name sender,ru.name receiver,p.name,v.size,v.color,l.qty_sent sent,l.qty_recv recv FROM transfer_lines l JOIN transfers t ON t.id=l.transfer_id JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id LEFT JOIN users us ON us.id=t.user_id LEFT JOIN users ru ON ru.id=t.recv_user WHERE t.status='done' AND l.qty_recv IS NOT NULL AND l.qty_recv<>l.qty_sent AND t.ts>=? AND t.ts<? ORDER BY t.ts DESC LIMIT 300",from||'0',to||'9')};
 
   api.writeoff=(u,{location,variantId,qty,reason})=>tx(()=>{need(u,'manager');loc(location);const qn=+qty;if(!(qn>0))err('الكمية غلط');if(!reason)err('اكتب السبب');if(qn>stock(location,variantId))err('الرصيد مش كفاية');
     move({loc:location,v:variantId,qty:-qn,kind:'writeoff',user:u.id,reason});log(u,'هالك',reason);return{ok:1}});
