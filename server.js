@@ -1,5 +1,6 @@
 'use strict';
 const http=require('http'),fs=require('fs'),path=require('path');
+const BUILD=((fs.readFileSync(path.join(__dirname,'sw.js'),'utf8').match(/VER='([^']+)'/)||[])[1])||'';
 const PORT=process.env.PORT||3100,DIR=process.env.DATA_DIR||path.join(__dirname,'data'),FILE=path.join(DIR,'nizami.db');
 fs.mkdirSync(DIR,{recursive:true});
 const {make,UErr}=require('./core.js');
@@ -26,7 +27,7 @@ function view(u){const locs=visibleLocs(u);const stock={};
    products:C.q('SELECT id,name,category,price,supplier_id,cost FROM products').map(p=>u.role==='cashier'?{...p,cost:undefined}:p),
    variants:C.q('SELECT id,product_id productId,size,color,barcode,min_qty minQty FROM variants'),suppliers:C.q('SELECT id,name,kind FROM suppliers'),customers:C.q('SELECT id,name,phone FROM customers WHERE active=1 ORDER BY name'),
    pending:u.role==='cashier'?0:C.incoming(u).filter(t=>t.canRecv).length,stock,settings:Object.fromEntries(C.q('SELECT k,v FROM settings').map(r=>[r.k,r.v])),lic:LIC.status(),
-   promos:C.q("SELECT id,name,pct,from_d,to_d,category FROM promos WHERE active=1"),
+   build:BUILD,promos:C.q("SELECT id,name,pct,from_d,to_d,category FROM promos WHERE active=1"),
    recent:C.q('SELECT s.no,s.ts,s.total,s.location_id loc,u.name user FROM sales s JOIN users u ON u.id=s.user_id ORDER BY s.ts DESC LIMIT 15')}}
 http.createServer((req,res)=>{
   const send=(c,o)=>{res.writeHead(c,{'content-type':'application/json;charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(o))};
