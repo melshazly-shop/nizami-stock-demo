@@ -1,9 +1,9 @@
 // License engine (server side). Codes are Ed25519-signed and bound to the installation ID.
 'use strict';
 const crypto=require('crypto'),fs=require('fs'),path=require('path'),os=require('os');
-const _k=["302a300506032b65", "7003210001c281fe", "0f66018201295462", "5ad618d48d0b64e0", "1f668ea75b249d09", "0c5f3009"];
+const _k=["302a300506032b657003210030557d40c4982986f57949e3d123fd4a337733ebbb0dcaaf99b79b3f9c6c67a3"];
 const PUBKEY=crypto.createPublicKey({key:Buffer.from(_k.join(''),'hex'),format:'der',type:'spki'});
-const SALT=Buffer.from(_k.slice(1,3).join('')+'6c6963',  'hex');
+const SALT=Buffer.from('7003210001c281fe0f660182012954626c6963','hex');
 const TRIAL_DAYS=7,DAY=864e5,B32='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const unb32=s=>{let bits=0,v=0;const o=[];for(const c of s){const i=B32.indexOf(c);if(i<0)return null;v=(v<<5)|i;bits+=5;if(bits>=8){o.push((v>>>(bits-8))&255);bits-=8}}return Buffer.from(o)};
 const mac=(id,o)=>crypto.createHmac('sha256',Buffer.concat([SALT,Buffer.from(id)])).update(JSON.stringify([o.id,o.trialStart,o.until,o.life,o.last,(o.serials||[]).slice().sort()])).digest('hex');
