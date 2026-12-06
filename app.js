@@ -43,10 +43,16 @@ function picker(id,onPick,opts={}){const el=$('#'+id);el.innerHTML='<input place
   res.onclick=e=>{const d=e.target.closest('[data-id]');if(d){onPick(d.dataset.id);inp.value='';res.style.display='none';inp.focus()}};setTimeout(()=>inp.focus(),50)}
 const head=(t,extra)=>'<div class="row" style="margin-bottom:6px"><h2 class="fix">'+t+'</h2>'+(extra||'')+'</div>';
 // ---------- shell ----------
+function showUpdate(b){let d=$('#upd');if(!d){d=document.createElement('div');d.id='upd';d.onclick=()=>{try{localStorage.nzbuild='';sessionStorage.nzbust=''}catch(e){};location.reload()};document.body.appendChild(d)}
+  d.innerHTML='فيه نسخة جديدة من النظام — اضغط هنا للتحديث';d.style.display='block'}
+function verCheck(){try{const b=D&&D.build;if(!b)return false;const seen=localStorage.nzbuild;
+  if(seen&&seen!==b){if(sessionStorage.nzbust==='1'){showUpdate(b);return false}sessionStorage.nzbust='1';localStorage.nzbuild=b;location.reload();return true}
+  localStorage.nzbuild=b;sessionStorage.removeItem('nzbust');return false}catch(e){return false}}
 async function boot(){const sv=localStorage.ncache;
   if(token){try{D=await api('/api/data');cache()}catch(e){if(e.locked){S.locked=1}else if(e.net&&sv){try{D=JSON.parse(sv)}catch(x){}}}}
   else if(sv&&false){}
-  badg();render();trySync()}
+  if(verCheck())return;badg();render();trySync();
+  try{if('serviceWorker' in navigator)navigator.serviceWorker.getRegistration().then(r=>{if(r)r.update().catch(()=>{})}).catch(()=>{})}catch(e){}}
 function render(){try{sessionStorage.nzview=view}catch(e){}const a=$('#app');if(!D){login(a);return}idx();
   const short=D.me.role==='cashier'?0:shortCount();
   a.innerHTML='<div class="top">'+(view!=='home'?'<button class="back" id="bk">›</button>':'')+'<span class="brand" id="br">نظامي ستوك</span><span class="sp"></span>'+(D.locations.length>1?'<select id="gl">'+D.locations.map(l=>'<option value="'+l.id+'"'+(l.id===myLoc()?' selected':'')+'>'+esc(l.name)+'</option>').join('')+'</select>':'<span class="u">'+esc(lname(myLoc()))+'</span>')+'<span class="u">'+esc(D.me.name)+'</span><button class="btn sm ghost" id="lo">خروج</button></div><main id="m"></main>';
@@ -460,7 +466,7 @@ VIEWS.ask=m=>{
   const go=async q=>{q=String(q||'').trim();if(!q)return;S.chat.push({who:'me',text:q});draw();
     let r=null;try{r=askLocal(q)}catch(e){}
     if(!r){const p=askPer(anT(q));
-      try{const jr=await api('/api/ask',{q,from:p.from,to:p.to,location:myLoc(),per:p.per,label:p.label});r=jr.result}
+      try{const jr=await api('/api/ask',{q,from:p.from,to:p.to,location:myLoc(),per:p.per,label:p.label,today:todayStr()});r=jr.result}
       catch(e){r={ok:1,text:e.net?'محتاج اتصال عشان أجاوب على السؤال ده. الأسئلة اللي بتشتغل أوفلاين: كام في المخزن، النواقص.':(e.message||'حصل خطأ')}}}
     S.chat.push({who:'bot',...(r||{ok:1,text:'حصل خطأ'})});draw()};
   $('#qs').onclick=()=>{const v=$('#qi').value;$('#qi').value='';go(v)};
