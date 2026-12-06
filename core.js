@@ -368,6 +368,15 @@ function make(file){
     const fd=v=>{const d=String(v||'').slice(0,10).split('-');return d.length===3?d[2]+'/'+d[1]+'/'+d[0]:String(v||'')};
     const pl=n=>n===1?'فاتورة واحدة':n===2?'فاتورتين':n+(n<=10?' فواتير':' فاتورة');
     if(has('امر شراء','اوامر شراء','طلبيات','طلبية'))return{ok:1,title:'السؤال ده مش من ضمن اللي بجاوب عليه',text:'أوامر الشراء مش في النسخة الحالية. الموجود: «استلام بضاعة» (بيدخل المخزن ويسجل فاتورة المورد) و«فواتير الشراء» (مستندات المورد بس). ولو عايز رقم من اللي بعرفه، دوس على واحد من دول:',examples:['فواتير الشراء الشهر ده','مين عليا فلوس','النواقص']};
+    if(has('اوامر الشراء','امر الشراء','الطلبيات','طلبيات الشراء','اوردر شراء'))return{ok:1,title:'السؤال ده مش من ضمن اللي بجاوب عليه',text:'أوامر الشراء مش في النسخة الحالية. الموجود: «استلام بضاعة» (بيدخل المخزن ويسجل فاتورة المورد) و«فواتير الشراء» (مستندات المورد بس). ولو عايز رقم من اللي بعرفه، دوس على واحد من دول:',examples:['فواتير الشراء الشهر ده','مين عليا فلوس','النواقص']};
+    if(has('سجل العمليات','سجل الحركات','مين عمل ايه','مين عدل','مين غير','لوج النظام'))return{ok:1,title:'السؤال ده مش من ضمن اللي بجاوب عليه',text:'سجل العمليات (مين عمل إيه وإمتى) مش في النسخة الحالية.',examples:['مبيعات النهارده','النواقص','المصروفات الشهر ده']};
+    if(has('ديفو','عيوب','عيب تصنيع','تالف')){
+      if(u.role==='cashier')return T('الديفو','السؤال ده للمدير أو الصاحب بس.');
+      const dfr=api.defectsBySupplier();
+      if(!dfr.length)return T('الديفو حسب المورد','مفيش ديفو مسجل.');
+      const dq=dfr.reduce((a,x)=>a+x.qty,0),dv=dfr.reduce((a,x)=>a+x.value,0);
+      return T('الديفو حسب المورد','إجمالي '+dq+' قطعة ديفو بقيمة '+mf(dv)+' ج.م.',['المورد','القطع','القيمة'],dfr.map(x=>[x.supplier,x.qty,mf(x.value)+' ج.م']),['الإجمالي',dq,mf(dv)+' ج.م']);
+    }
     if(u.role==='cashier'&&!has('كام في المخزن','المخزن','مخزون','رصيد','كام عندي','ناقص','نواقص','نقص','كام حبه','كام قطعه','مش بيتبيع','راكد'))return T('مش مسموح','الكاشير بيسأل عن المخزون والنواقص بس. مثال: كام في المخزن من فستان، النواقص.');
     // 1) أصناف راكدة
     if(has('راكد','راكن','مش بيتبيع','مش بتتبيع','بايعه قليل')){
@@ -428,17 +437,138 @@ function make(file){
       return T('مقارنة','الفترة الحالية: '+mf(a1.s)+' ج.م ('+pl(a1.n)+'). اللي قبلها: '+mf(a2.s)+' ج.م ('+pl(a2.n)+'). '+(a2.s?'الفرق: '+(d>=0?'+':'')+mf(d)+' ج.م ('+(pct>=0?'+':'')+pct+'%).':'مفيش مبيعات في الفترة اللي قبلها، فمفيش مقارنة.'),['الفترة','المبيعات','فواتير'],[['الفترة الحالية',mf(a1.s)+' ج.م',a1.n],['اللي قبلها',mf(a2.s)+' ج.م',a2.n]]);
     }
     // 10) أكتر صنف بيتبيع
+    if(has('افضل بايع','احسن بايع','مين باع','اكتر واحد باع','بايع شاطر','افضل كاشير','مبيعات كل كاشير','مبيعات البايعين')){
+      if(u.role!=='owner')return T('مبيعات البائعين','السؤال ده للصاحب بس.');
+      const mo=(from||now().slice(0,10)).slice(0,7);
+      const cm=api.commissions(u,{month:mo});
+      if(!cm.length)return T('مبيعات البائعين','مفيش بيانات.');
+      const top=cm[0];
+      return T('مبيعات البائعين — '+(per&&per!=='كل المدة'?per:mo),'الأول '+top.name+' بمبيعات '+mf(top.sales)+' ج.م في '+top.invoices+' فاتورة.',['البائع','فواتير','مبيعات','نسبة العمولة','العمولة'],cm.map(x=>[x.name,x.invoices,mf(x.sales)+' ج.م',x.pct+'%',mf(x.due)+' ج.م']));
+    }
     if(has('اكتر','افضل','بيتبيع','بتتبيع','الاكثر مبيع')){
       const rows=q('SELECT p.name,SUM(l.qty) q,SUM(l.qty*l.price) amt FROM sale_lines l JOIN sales s ON s.id=l.sale_id JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id WHERE s.ts>=? AND s.ts<? AND l.qty>0'+lw('s.location_id')+' GROUP BY p.id ORDER BY 2 DESC LIMIT 10',from,to,...la);
       if(!rows.length)return T('أكتر صنف بيتبيع','مفيش مبيعات في '+per+'.');
       return T('أكتر صنف بيتبيع — '+per,'أول صنف: '+rows[0].name+' ('+rows[0].q+' قطعة).',['الصنف','القطع','القيمة'],rows.map(x=>[x.name,x.q,mf(x.amt)+' ج.م']));
     }
+    // ---------- new sections ----------
+    const todayS=String(j.today||now()).slice(0,10), tmrS=new Date(new Date(todayS+'T00:00:00Z').getTime()+864e5).toISOString().slice(0,10);
+    const own=u.role==='owner', mgr=u.role!=='cashier';
+    const M=id=>((one('SELECT name FROM locations WHERE id=?',id)||{}).name||'');
+    const moS=(/^\d{4}-\d{2}/.test(String(from))?String(from):todayS).slice(0,7);
+    if(has('فرق تحويل','فروق تحويل','فرق التحويلات','فروق التحويلات','تحويل ناقص','نقص تحويل','ناقص من التحويل')){
+      let w="t.status='done' AND l.qty_recv IS NOT NULL AND l.qty_recv<>l.qty_sent AND t.ts>=? AND t.ts<?",a=[from,to];
+      if(!own){if(!u.location_id)return T('فروق التحويلات','محتاج تحدد الفرع.');w+=' AND t.to_loc=?';a.push(u.location_id)}
+      const rows=q("SELECT t.no,t.ts,t.from_loc,t.to_loc,us.name sender,ru.name receiver,p.name,v.size,v.color,l.qty_sent sent,l.qty_recv recv FROM transfer_lines l JOIN transfers t ON t.id=l.transfer_id JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id LEFT JOIN users us ON us.id=t.user_id LEFT JOIN users ru ON ru.id=t.recv_user WHERE "+w+" ORDER BY t.ts DESC LIMIT 20",...a);
+      if(!rows.length)return T('فروق التحويلات — '+per,'مفيش فروق تحويلات في '+per+'.');
+      const miss=rows.reduce((x,r)=>x+(r.recv-r.sent),0);
+      return T('فروق التحويلات — '+per,'في '+rows.length+' فرق، إجمالي الناقص '+Math.abs(miss)+' قطعة.',['الإذن','التاريخ','من ← إلى','الصنف','اتبعت','وصل','الفرق','حوّل','استلم'],rows.map(r=>[r.no,fd(r.ts),M(r.from_loc)+' ← '+M(r.to_loc),r.name+' '+r.size+(r.color?' / '+r.color:''),r.sent,r.recv,r.recv-r.sent,r.sender||'',r.receiver||'']));
+    }
+    if(has('في الطريق','تحويلات جايه','تحويلات جاية','تحويل جايه','تحويل جاي','مستني استلام','لسه موصلش','موصلش')){
+      let rows=q("SELECT t.id,t.no,t.ts,t.from_loc,t.to_loc,us.name sender FROM transfers t LEFT JOIN users us ON us.id=t.user_id WHERE t.status='transit' ORDER BY t.ts DESC");
+      if(!own&&u.location_id)rows=rows.filter(t=>t.to_loc===u.location_id||t.from_loc===u.location_id);
+      if(!rows.length)return T('تحويلات في الطريق','مفيش أي تحويل في الطريق دلوقتي. كل التحويلات اتستلمت.');
+      const rows2=rows.map(t=>{const l=q('SELECT l.qty_sent s,p.name,v.size FROM transfer_lines l JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id WHERE l.transfer_id=?',t.id);
+        return [t.no,fd(t.ts),M(t.from_loc)+' ← '+M(t.to_loc),t.sender||'',l.reduce((x,y)=>x+y.s,0),l.map(y=>y.name+' '+y.size).slice(0,3).join('، ')+(l.length>3?' …':'')]});
+      return T('تحويلات في الطريق','في '+rows.length+' تحويل مستني استلام، إجمالي '+rows2.reduce((x,r)=>x+r[4],0)+' قطعة.',['الإذن','التاريخ','من ← إلى','حوّل','القطع','أصناف'],rows2);
+    }
+    if(has('تحويل','تحويلات','نقل بضاعه','منقول')){
+      let w='t.ts>=? AND t.ts<?',a=[from,to];
+      if(!own&&u.location_id){w+=' AND (t.to_loc=? OR t.from_loc=?)';a.push(u.location_id,u.location_id)}
+      const rows=q("SELECT t.no,t.ts,t.from_loc,t.to_loc,t.status,us.name sender,(SELECT COALESCE(SUM(qty_sent),0) FROM transfer_lines WHERE transfer_id=t.id) q FROM transfers t LEFT JOIN users us ON us.id=t.user_id WHERE "+w+" ORDER BY t.ts DESC LIMIT 20",...a);
+      if(!rows.length)return T('التحويلات — '+per,'مفيش تحويلات في '+per+'.');
+      const pend=rows.filter(r=>r.status==='transit').length;
+      return T('التحويلات — '+per,'في '+rows.length+' تحويل، منهم '+pend+' لسه في الطريق.',['الإذن','التاريخ','من ← إلى','القطع','الحالة','حوّل'],rows.map(r=>[r.no,fd(r.ts),M(r.from_loc)+' ← '+M(r.to_loc),r.q,r.status==='transit'?'في الطريق':'تم الاستلام',r.sender||'']));
+    }
+    if(has('استلام','استلمت','وارد','دخل المخزن','استلامات')){
+      let w='r.ts>=? AND r.ts<?',a=[from,to];
+      if(!own&&u.location_id){w+=' AND r.location_id=?';a.push(u.location_id)}
+      const rows=q("SELECT r.no,r.ts,r.location_id loc,s.name sup,COALESCE(SUM(CASE WHEN m.kind IN('receipt','defect_in') THEN m.qty END),0) qty,COALESCE(SUM(CASE WHEN m.kind IN('receipt','defect_in') THEN m.qty*COALESCE(m.cost,0) END),0) val FROM receipts r LEFT JOIN moves m ON m.doc_type='receipt' AND m.doc_id=r.id LEFT JOIN suppliers s ON s.id=r.supplier_id WHERE "+w+" GROUP BY r.id ORDER BY r.ts DESC LIMIT 20",...a);
+      if(!rows.length)return T('استلامات البضاعة — '+per,'مفيش استلامات في '+per+'.');
+      const tq=rows.reduce((x,r)=>x+r.qty,0),tv=rows.reduce((x,r)=>x+r.val,0);
+      return T('استلامات البضاعة — '+per,'استلمت '+tq+' قطعة بقيمة '+mf(tv)+' ج.م في '+rows.length+' إذن.',['الإذن','التاريخ','المكان','المورد','القطع','القيمة'],rows.map(r=>[r.no,fd(r.ts),M(r.loc),r.sup||'بدون مورد',r.qty,mf(r.val)+' ج.م']),['الإجمالي','','','',tq,mf(tv)+' ج.م']);
+    }
+    if(has('جرد','تسويه جرد','فروق الجرد','عد البضاعه')){
+      let w="m.kind='count_adj' AND m.ts>=? AND m.ts<?",a=[from,to];
+      if(!own&&u.location_id){w+=' AND m.location_id=?';a.push(u.location_id)}
+      const rows=q("SELECT m.ts,m.location_id loc,p.name,v.size,v.color,m.qty,us.name usr FROM moves m JOIN variants v ON v.id=m.variant_id JOIN products p ON p.id=v.product_id LEFT JOIN users us ON us.id=m.user_id WHERE "+w+" ORDER BY m.ts DESC LIMIT 20",...a);
+      if(!rows.length)return T('الجرد — '+per,'مفيش فروق جرد في '+per+'.');
+      const up=rows.filter(r=>r.qty>0).reduce((x,r)=>x+r.qty,0),dn=rows.filter(r=>r.qty<0).reduce((x,r)=>x-r.qty,0);
+      return T('الجرد — '+per,'في '+rows.length+' تعديل جرد: زيادة '+up+' قطعة ونقص '+dn+' قطعة.',['التاريخ','المكان','الصنف','الفرق','اللي عمل'],rows.map(r=>[fd(r.ts),M(r.loc),r.name+' '+r.size+(r.color?' / '+r.color:''),(r.qty>0?'+':'')+r.qty,r.usr||'']));
+    }
+    if(has('قيمه المخزون','قيمة المخزون','راس المال','بكام المخزون','عدد الاصناف','كام صنف','قيمه البضاعه','رصيد المخزون','قيمه المخزن')){
+      const rows=q("SELECT l.id,l.name,COUNT(DISTINCT CASE WHEN m.qty>0 THEN m.variant_id END) kinds,COALESCE(SUM(m.qty),0) qty,COALESCE(SUM(m.qty*COALESCE(p.cost,0)),0) cost,COALESCE(SUM(m.qty*COALESCE(p.price,0)),0) sale FROM locations l LEFT JOIN moves m ON m.location_id=l.id LEFT JOIN variants v ON v.id=m.variant_id LEFT JOIN products p ON p.id=v.product_id WHERE l.active=1 GROUP BY l.id ORDER BY l.type DESC,l.name");
+      const vis=rows.filter(r=>own||!u.location_id||r.id===u.location_id);
+      const tc=vis.reduce((a,r)=>a+r.cost,0),t2=vis.reduce((a,r)=>a+r.sale,0),tq=vis.reduce((a,r)=>a+r.qty,0);
+      return T('قيمة المخزون'+(own?' — كل الأماكن':' — '+M(CL)),'المخزون '+tq+' قطعة، بتكلفة '+mf(tc)+' ج.م، وبيتباع بـ '+mf(t2)+' ج.م.',['المكان','عدد الأصناف','القطع','التكلفة','سعر البيع'],vis.map(r=>[r.name,r.kinds,r.qty,mf(r.cost)+' ج.م',mf(r.sale)+' ج.م']),['الإجمالي','',tq,mf(tc)+' ج.م',mf(t2)+' ج.م']);
+    }
+    if(has('خزينه','ورديه','ورديات','تقفيل','عهده','الدرج','درج')){
+      if(!mgr)return T('الخزينة','السؤال ده للمدير أو الصاحب بس.');
+      const opn=own?q("SELECT * FROM shifts WHERE status='open' ORDER BY opened_at DESC"):[api.currentShift(u,{location:CL})].filter(Boolean);
+      let text='',rows=[];
+      if(opn.length){const t=shiftTotals(opn[0]);text=(opn.length>1?'في '+opn.length+' ورديات مفتوحة: '+opn.map(x=>M(x.location_id)).join('، ')+'. ':'في وردية مفتوحة في '+M(opn[0].location_id)+' من '+fd(opn[0].opened_at)+'. ');
+        rows=[['العهدة الافتتاحية',mf(opn[0].opening)+' ج.م'],['كاش المبيعات',mf(t.sales_cash)+' ج.م'],['عدد الفواتير',t.invoices],['مرتجعات',mf(t.returns_total)+' ج.م'],['مدفوعات عملاء كاش',mf(t.cust_payments)+' ج.م'],['مصروفات',mf(t.expenses)+' ج.م'],['المفروض في الدرج',mf(t.expected)+' ج.م']]}
+      else text='مفيش وردية مفتوحة دلوقتي'+(own?' في أي فرع':' في '+M(CL))+'. ';
+      let w="s.status='closed' AND s.closed_at>=? AND s.closed_at<?",a=[from,to];
+      if(!own&&u.location_id){w+=' AND s.location_id=?';a.push(u.location_id)}
+      const cl=q("SELECT s.closed_at,s.location_id loc,s.counted,s.expected,s.diff FROM shifts s WHERE "+w+" ORDER BY s.closed_at DESC LIMIT 10",...a);
+      const dsum=cl.reduce((x,r)=>x+Math.abs(r.diff||0),0);
+      text+='ورديات مقفولة في '+per+': '+cl.length+(cl.length?'، إجمالي فروق الدرج '+mf(dsum)+' ج.م.':'');
+      cl.forEach(r=>rows.push([M(r.loc)+' — '+fd(r.closed_at),'عدّ '+mf(r.counted)+' / متوقع '+mf(r.expected)+' (فرق '+(r.diff>=0?'+':'')+mf(r.diff)+')']));
+      return T('الخزينة والوردية',text,['البند','القيمة'],rows);
+    }
+    if(has('عرض','عروض','عموله','عمولات','برومو')){
+      if(!mgr)return T('العروض','السؤال ده للمدير أو الصاحب بس.');
+      const pr=api.listPromos(u).filter(p=>p.active);
+      const act=pr.filter(p=>(p.from_d||'')<=todayS&&(p.to_d||'9')>=todayS);
+      let text='في '+act.length+' عرض ساري النهارده من '+pr.length+' عرض في النظام.';
+      const rows=pr.slice(0,12).map(p=>[p.name,p.pct+'%',fd(p.from_d)+' → '+fd(p.to_d),p.category||'كل الأصناف',(p.from_d||'')<=todayS&&(p.to_d||'9')>=todayS?'ساري':'مش ساري']);
+      if(own){const cm=api.commissions(u,{month:moS});const due=cm.reduce((x,r)=>x+r.due,0);
+        text+=' وعمولات البائعين للشهر: '+cm.filter(x=>x.pct>0).length+' بائع بإجمالي '+mf(due)+' ج.م.';
+        cm.filter(x=>x.pct>0).forEach(x=>rows.push(['عمولة '+x.name,x.pct+'% من مبيعات '+mf(x.sales)+' = '+mf(x.due)+' ج.م','','','']))}
+      return T('العروض والعمولات',text,['العرض','النسبة','من → إلى','الأصناف','الحالة'],rows);
+    }
+    if(has('موظف','موظفين','حضور','انصراف','غياب','تاخير','مرتب','مرتبات','رواتب','راتب','بصمه','اجازه','اجازات','دوام','مين موجود','موجود دلوقتي','مين في الشغل','في الشغل دلوقتي')){
+      if(!mgr)return T('الموظفين','السؤال ده للمدير أو الصاحب بس.');
+      let w='1=1',a=[];
+      if(!own&&u.location_id){w+=' AND location_id=?';a.push(u.location_id)}
+      const emps=q('SELECT id,name,job,salary,location_id FROM employees WHERE active=1 AND '+w+' ORDER BY name',...a);
+      const ids=emps.map(e=>e.id);
+      const at=ids.length?q('SELECT emp_id,date,in_time,out_time,leave FROM attendance WHERE date=? AND emp_id IN ('+ids.map(()=>'?').join(',')+')',todayS,...ids):[];
+      const present=at.filter(x=>!x.leave&&x.in_time).length,lv=at.filter(x=>x.leave).length;
+      const start=(one("SELECT v FROM settings WHERE k='shift_start'")||{v:'10:00'}).v;
+      const late=at.filter(x=>!x.leave&&x.in_time&&x.in_time>start).length;
+      const inside=at.filter(x=>!x.leave&&x.in_time&&!x.out_time).length;
+      let text='عندك '+emps.length+' موظف شغال. النهارده '+fd(todayS)+': '+present+' حضروا (منهم '+late+' متأخر و'+inside+' لسه ما بصموش انصراف)، و'+lv+' في إجازة، و'+Math.max(0,emps.length-present-lv)+' غياب.';
+      const rows=emps.slice(0,15).map(e=>{const r=at.find(x=>x.emp_id===e.id);
+        return [e.name,e.job||'',r?(r.leave?'إجازة':(r.in_time||'—')+' → '+(r.out_time||'لسه موجود')):'غايب',mf(e.salary)+' ج.م']});
+      if(own){const pay=api.payroll(u,{month:moS,today:todayS});const net=pay.filter(x=>x.active).reduce((x,r)=>x+r.net,0);
+        const abs=pay.filter(x=>x.active).reduce((x,r)=>x+r.absent,0);text+=' وصافي المرتبات للشهر '+mf(net)+' ج.م (غياب '+abs+' يوم).'}
+      return T('الموظفين والحضور',text,['الموظف','الوظيفة','حضور النهارده','المرتب'],rows);
+    }
+    if(has('ديفو','عيوب','عيب تصنيع','تالف')){
+      const r=api.defectsBySupplier();
+      if(!r.length)return T('الديفو حسب المورد','مفيش ديفو مسجل.');
+      const tq=r.reduce((a,x)=>a+x.qty,0),tv=r.reduce((a,x)=>a+x.value,0);
+      return T('الديفو حسب المورد','إجمالي '+tq+' قطعة ديفو بقيمة '+mf(tv)+' ج.م.',['المورد','القطع','القيمة'],r.map(x=>[x.supplier,x.qty,mf(x.value)+' ج.م']),['الإجمالي',tq,mf(tv)+' ج.م']);
+    }
+    if(has('مستخدم','مستخدمين','يوزر','صلاحيات','مين عنده دخول','كام كاشير','عدد الكاشير','مين الكاشير')){
+      if(!own)return T('المستخدمين','السؤال ده للصاحب بس.');
+      const us=q('SELECT username,name,role,location_id,active FROM users ORDER BY active DESC,role');
+      const K={owner:'صاحب',manager:'مدير',cashier:'كاشير'};
+      return T('المستخدمين','عندك '+us.filter(x=>x.active).length+' مستخدم شغال من '+us.length+'.',['الاسم','اسم الدخول','الصلاحية','الفرع','الحالة'],us.map(x=>[x.name,x.username,K[x.role]||x.role,x.location_id?M(x.location_id):'كل الفروع',x.active?'شغال':'موقوف']));
+    }
+    if(has('ملخص','واتس','واتساب')){
+      if(!own)return T('ملخص اليوم','السؤال ده للصاحب بس.');
+      const d=api.daySummary(u,{from:todayS,to:tmrS});
+      const tq=d.branches.reduce((a,b)=>a+b.sales,0),tn=d.branches.reduce((a,b)=>a+b.invoices,0);
+      return T('ملخص اليوم — '+fd(todayS),'مبيعات '+mf(tq)+' ج.م في '+tn+' فاتورة، والمستحق للموردين '+mf(d.supplier_due)+' ج.م.',['الفرع','فواتير','مبيعات','آجل','مرتجعات','مصروفات','نواقص'],d.branches.map(b=>[b.name,b.invoices,mf(b.sales)+' ج.م',mf(b.credit)+' ج.م',mf(b.returns)+' ج.م',mf(b.expenses)+' ج.م',b.low_n]),['الإجمالي',tn,mf(tq)+' ج.م','','','','']);
+    }
     // 11) رصيد صنف
     if(has('كام في المخزن','كام في المخزون','المخزن','مخزون','رصيد','كام عندي','كام حبه','كام قطعه','كام مقاس')){
       const bc=(raw.match(/\d{5,}/g)||[])[0];let vids=null,pname='';
       if(bc){const v=one('SELECT * FROM variants WHERE barcode=?',bc);if(v){vids=[v.id];pname=((one('SELECT name FROM products WHERE id=?',v.product_id)||{}).name)||''}}
-      if(!vids){const hit=q('SELECT id,name FROM products').map(p=>{const n=an(p.name),ws=n.split(' ').filter(w=>w.length>=3),m=ws.filter(w=>t.includes(w));return{p,n,ws,m,sc:m.length+(t.includes(n)?3:0)}}).filter(x=>x.m.length).sort((a,b)=>b.sc-a.sc||b.n.length-a.n.length)[0];
-        if(hit){vids=q('SELECT id FROM variants WHERE product_id=?',hit.id).map(x=>x.id);pname=hit.name}}
+      if(!vids){const hit=q('SELECT id,name FROM products').map(p=>{const n=an(p.name),ws=n.split(' ').filter(w=>w.length>=3),m=ws.filter(w=>t.includes(w));return{p,id:p.id,n,ws,m,sc:m.length+(t.includes(n)?3:0)}}).filter(x=>x.m.length).sort((a,b)=>b.sc-a.sc||b.n.length-a.n.length)[0];
+        if(hit){vids=q('SELECT id FROM variants WHERE product_id=?',hit.id).map(x=>x.id);pname=hit.p.name}}
       if(!vids||!vids.length)return{ok:1,title:'رصيد صنف',text:'مش لاقي الصنف ده. اكتب جزء من اسم الصنف أو الباركود بالظبط.',examples:['كام في المخزن من فستان','كام في المخزن من عباية','النواقص']};
       const rows=vids.map(id=>{const v=one('SELECT * FROM variants WHERE id=?',id);return[v.size,v.color||'',v.barcode||'',stock(CL,id)]});
       const tot=rows.reduce((a,x)=>a+x[3],0);
