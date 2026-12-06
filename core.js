@@ -343,6 +343,7 @@ function make(file){
     const ln=L?((one('SELECT name FROM locations WHERE id=?',L)||{}).name||''):'كل الفروع';
     const lnB=((one('SELECT name FROM locations WHERE id=?',CL)||{}).name||'');
     const per=j.label||'كل المدة';
+    const moNow=(()=>{const d=String(j.today||now()).slice(0,10);const [Y,M]=d.split('-').map(Number);const dt=new Date(Y,M-1+(j.per==='lastmonth'?-1:0),1);return dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')})();
     const has=(...w)=>w.some(x=>t.includes(x));
     const T=(title,text,cols,rows,tot,note)=>({ok:1,title,text:text||'',cols:cols||[],rows:rows||[],tot:tot||null,note:note||''});
     const unk=()=>{
@@ -439,7 +440,7 @@ function make(file){
     // 10) أكتر صنف بيتبيع
     if(has('افضل بايع','احسن بايع','مين باع','اكتر واحد باع','بايع شاطر','افضل كاشير','مبيعات كل كاشير','مبيعات البايعين')){
       if(u.role!=='owner')return T('مبيعات البائعين','السؤال ده للصاحب بس.');
-      const mo=(from||now().slice(0,10)).slice(0,7);
+      const mo=moNow;
       const cm=api.commissions(u,{month:mo});
       if(!cm.length)return T('مبيعات البائعين','مفيش بيانات.');
       const top=cm[0];
@@ -454,7 +455,7 @@ function make(file){
     const todayS=String(j.today||now()).slice(0,10), tmrS=new Date(new Date(todayS+'T00:00:00Z').getTime()+864e5).toISOString().slice(0,10);
     const own=u.role==='owner', mgr=u.role!=='cashier';
     const M=id=>((one('SELECT name FROM locations WHERE id=?',id)||{}).name||'');
-    const moS=(/^\d{4}-\d{2}/.test(String(from))?String(from):todayS).slice(0,7);
+    const moS=moNow;
     if(has('فرق تحويل','فروق تحويل','فرق التحويلات','فروق التحويلات','تحويل ناقص','نقص تحويل','ناقص من التحويل')){
       let w="t.status='done' AND l.qty_recv IS NOT NULL AND l.qty_recv<>l.qty_sent AND t.ts>=? AND t.ts<?",a=[from,to];
       if(!own){if(!u.location_id)return T('فروق التحويلات','محتاج تحدد الفرع.');w+=' AND t.to_loc=?';a.push(u.location_id)}
