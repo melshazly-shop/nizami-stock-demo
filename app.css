@@ -45,3 +45,5 @@ table{width:100%;border-collapse:collapse;border:1.5px solid #b9b2a4}th,td{paddi
 .ln input{width:100%}
 
 #rejb{position:fixed;bottom:56px;right:12px;background:#b3261e;color:#fff;border-radius:99px;padding:10px 16px;z-index:9;font-size:15px;font-weight:700;display:none;box-shadow:0 2px 8px #0004;cursor:pointer}
+
+#upd{position:fixed;top:0;left:0;right:0;background:#0f6b3f;color:#fff;text-align:center;padding:10px 14px;z-index:99;font-size:15px;font-weight:700;cursor:pointer;box-shadow:0 2px 8px #0004;display:none}
