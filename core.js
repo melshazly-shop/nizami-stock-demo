@@ -16,6 +16,14 @@ function open(file){
   try{db.exec("ALTER TABLE transfers ADD COLUMN recv_user TEXT")}catch(e){}
   try{db.exec("ALTER TABLE transfers ADD COLUMN recv_ts TEXT")}catch(e){}
   try{db.exec("ALTER TABLE products ADD COLUMN code TEXT")}catch(e){}
+  try{db.exec("ALTER TABLE employees ADD COLUMN shift_start TEXT")}catch(e){}
+  try{db.exec("ALTER TABLE employees ADD COLUMN shift_end TEXT")}catch(e){}
+  try{db.exec("ALTER TABLE employees ADD COLUMN base REAL")}catch(e){}
+  try{db.exec("ALTER TABLE users ADD COLUMN employee_id TEXT")}catch(e){}
+  try{db.exec("ALTER TABLE attendance ADD COLUMN note TEXT")}catch(e){}
+  try{db.exec("ALTER TABLE pay_items ADD COLUMN date TEXT")}catch(e){}
+  try{db.exec("ALTER TABLE locations ADD COLUMN off_day INTEGER")}catch(e){}
+  db.exec("CREATE TABLE IF NOT EXISTS emp_log(id INTEGER PRIMARY KEY AUTOINCREMENT,ts TEXT,emp_id TEXT,date TEXT,action TEXT,detail TEXT,by_user TEXT)")
   db.exec("CREATE TABLE IF NOT EXISTS transfer_lines(id INTEGER PRIMARY KEY AUTOINCREMENT,transfer_id TEXT,variant_id TEXT,qty_sent INT,qty_recv INT)");
   {const mv=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='moves'").get();
    if(mv&&mv.sql&&!mv.sql.includes('emp_out')){db.exec("BEGIN");try{
@@ -43,6 +51,17 @@ function make(file){
   const variant=id=>{const v=one('SELECT * FROM variants WHERE id=?',id);if(!v)err('الصنف غير موجود');return v};
   const canSee=(u,l)=>u.role==='owner'||!u.location_id||u.location_id===l||(u.role==='manager'&&false);
   const need=(u,r)=>{const R={cashier:0,manager:1,owner:2};if(R[u.role]<R[r])err('الصلاحية مش كفاية',r)};
+  const rnd2=n=>Math.round((+n||0)*100)/100;
+  const hhmm=s=>{const m=/^(\d{1,2}):(\d{2})$/.exec(String(s==null?'':s).trim());if(!m)return '';const h=+m[1],mi=+m[2];if(h>23||mi>59)return '';return String(h).padStart(2,'0')+':'+String(mi).padStart(2,'0')};
+  const mins=t=>{const p=String(t||'').split(':');return (+p[0]||0)*60+(+p[1]||0)};
+  const todayOf=d=>/^\d{4}-\d{2}-\d{2}$/.test(String(d||''))?d:new Date().toISOString().slice(0,10);
+  const empOfUser=u=>u&&u.employee_id?one('SELECT * FROM employees WHERE id=?',u.employee_id):null;
+  const shiftOf=e=>{const g=k=>(one('SELECT v FROM settings WHERE k=?',k)||{v:''}).v;
+    return{s:hhmm(e&&e.shift_start)||hhmm(g('shift_start'))||'10:00',e2:hhmm(e&&e.shift_end)||hhmm(g('shift_end'))||'18:00'}};
+  const eLog=(u,emp,date,action,detail)=>run('INSERT INTO emp_log(ts,emp_id,date,action,detail,by_user) VALUES(?,?,?,?,?,?)',now(),emp,date||'',action,detail||'',u&&u.id||null);
+  const canSeeEmp=(u,e)=>{if(!e)err('الموظف غير موجود');
+    if(u.role==='cashier'&&u.employee_id!==e.id)err('ده شيت حد تاني');
+    if(u.role==='manager'&&u.location_id&&e.location_id&&e.location_id!==u.location_id)err('الموظف مش في فرعك');return 1};
   const api={db,fresh,q,one,run,tx,stock,uid,hash,UErr,err};
 
   api.login=(username,pin)=>{const u=one('SELECT * FROM users WHERE username=? AND pin_hash=? AND active=1',username,hash(pin));if(!u)return null;const t=crypto.randomBytes(16).toString('hex');run('INSERT INTO sessions(t,user_id) VALUES(?,?)',t,u.id);return t};
@@ -133,12 +152,24 @@ function make(file){
   api.seedDemo=()=>tx(()=>{
     run("INSERT INTO settings(k,v) VALUES('shop','محل الأناقة') ON CONFLICT(k) DO NOTHING");
     for(const [id,n,t] of [['w0','المخزن الرئيسي','warehouse'],['b1','الفرع الأول','branch'],['b2','الفرع الثاني','branch']])run('INSERT OR IGNORE INTO locations(id,name,type) VALUES(?,?,?)',id,n,t);
+    run("UPDATE locations SET off_day=5 WHERE off_day IS NULL");
     for(const [id,n,r,l] of [['u1','صاحب المحل','owner',null],['u2','مدير فرع 1','manager','b1'],['u3','كاشير 1','cashier','b1']])run('INSERT OR IGNORE INTO users(id,username,name,role,pin_hash,location_id) VALUES(?,?,?,?,?,?)',id,['owner','manager','cashier'][+id[1]-1],n,r,hash('1234'),l);
     run("INSERT OR IGNORE INTO suppliers(id,name,kind) VALUES('s1','مصنع النيل','factory'),('s2','مكتب الأمل للتوريد','office')");
-    {const EM=[['e1','سلمى أحمد','101','b1','بائعة',3500],['e2','هدى محمود','102','b1','كاشير',3200],['e3','نور علي','201','b2','بائعة',3300]];
-     for(const [id,n,cd,l,j,s] of EM)run('INSERT OR IGNORE INTO employees(id,name,code,location_id,job,salary,hire_date,active) VALUES(?,?,?,?,?,?,?,1)',id,n,cd,l,j,s,'2026-01-01');
-     const td=new Date();for(let d=1;d<=td.getDate();d++){const dt=new Date(td.getFullYear(),td.getMonth(),d);if(dt.getDay()===5)continue;const ds=dt.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
-       EM.forEach(([id],i)=>{if((d*7+i*3)%11===0)return;const mi=(d*5+i*7)%40;run('INSERT OR IGNORE INTO attendance(emp_id,date,in_time,out_time,punches) VALUES(?,?,?,?,2)',id,ds,(mi>30?'10:'+String(mi-30).padStart(2,'0'):'09:'+String(50+(mi%10)).padStart(2,'0')),'18:'+String(mi%30).padStart(2,'0'),)})}}
+    {const EM=[['e1','سلمى أحمد','101','b1','بائعة',3500,'10:00','18:00'],['e2','هدى محمود','102','b1','كاشير',3200,'14:00','22:00'],['e3','نور علي','201','b2','بائعة',3300,'10:00','18:00'],['e4','شيماء فتحي','103','b1','مديرة فرع',5000,'13:00','21:00']];
+     for(const [id,n,cd,l,j,s,ss,se] of EM)run('INSERT OR IGNORE INTO employees(id,name,code,location_id,job,salary,hire_date,active,shift_start,shift_end,base) VALUES(?,?,?,?,?,?,?,1,?,?,?)',id,n,cd,l,j,s,'2026-01-01',ss,se,s);
+     run("UPDATE users SET employee_id='e4' WHERE id='u2' AND employee_id IS NULL");
+     run("UPDATE users SET employee_id='e2' WHERE id='u3' AND employee_id IS NULL");
+     const addm=(t,k)=>{const p=String(t).split(':');const x=(+p[0])*60+(+p[1])+k;return String(Math.floor(x/60)%24).padStart(2,'0')+':'+String(x%60).padStart(2,'0')};
+     const td=new Date();const tds=td.getFullYear()+'-'+String(td.getMonth()+1).padStart(2,'0')+'-'+String(td.getDate()).padStart(2,'0');for(let d=1;d<=td.getDate();d++){const dt=new Date(td.getFullYear(),td.getMonth(),d);if(dt.getDay()===5)continue;const ds=td.getFullYear()+'-'+String(dt.getMonth()+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+       EM.forEach(([id,,,,,,ss,se],i)=>{if(i===3)return;if(id==='e1'&&d===2)return;if((d*7+i*3)%11===0)return;const mi=(d*5+i*7)%40;const late=mi>30?mi-30:0;const extra=mi%20-5;
+         if(ds===tds){if(id==='e2')return;run('INSERT OR IGNORE INTO attendance(emp_id,date,in_time,out_time,punches) VALUES(?,?,?,NULL,1)',id,ds,addm(ss,late));return}
+         run('INSERT OR IGNORE INTO attendance(emp_id,date,in_time,out_time,punches) VALUES(?,?,?,?,2)',id,ds,addm(ss,late),addm(se,extra))})}
+     {const mo=td.getFullYear()+'-'+String(td.getMonth()+1).padStart(2,'0'),day=k=>mo+'-'+String(Math.max(1,td.getDate()-k)).padStart(2,'0');
+      run("INSERT OR IGNORE INTO pay_items(id,emp_id,month,kind,amount,note,ts,user_id,date) VALUES('pb1','e1',?,'bonus',150,'مكافأة بيع فوق التارجت',?,'u2',?)",mo,now(),day(6));
+      run("INSERT OR IGNORE INTO pay_items(id,emp_id,month,kind,amount,note,ts,user_id,date) VALUES('pb2','e1',?,'bonus',50,'تغطية شيفت زميلة',?,'u2',?)",mo,now(),day(3));
+      run("INSERT OR IGNORE INTO pay_items(id,emp_id,month,kind,amount,note,ts,user_id,date) VALUES('pb3','e2',?,'bonus',100,'مكافأة انتظام',?,'u2',?)",mo,now(),day(4));
+      run("INSERT OR IGNORE INTO pay_items(id,emp_id,month,kind,amount,note,ts,user_id,date) VALUES('pb4','e1',?,'penalty',40,'تأخير متكرر',?,'u2',?)",mo,now(),day(1));
+      run("INSERT OR IGNORE INTO settings(k,v) VALUES('late_rate','2'),('absent_rate','100')")}}
     const d0=Date.now();const T=(n)=>new Date(d0-n*864e5).toISOString();
     run("INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,method) VALUES('d1',?,'s1','invoice',18500,'فاتورة 1021','','') ,('d2',?,'s1','payment',10000,'دفعة','','cash'),('d3',?,'s2','invoice',7200,'فاتورة 88','',''),('d4',?,'s2','payment',2000,'دفعة','','wallet'),('d5',?,'s1','credit',900,'مرتجع','ديفو','')",T(20),T(12),T(9),T(5),T(3));
     run("INSERT OR IGNORE INTO customers(id,name,phone) VALUES('c1','أم محمد','01011112222'),('c2','مدام سوسن','01033334444'),('c3','أستاذة رانيا','01055556666')");
@@ -238,11 +269,15 @@ function make(file){
     else{if(!pin)err('اكتب الرقم السري');if(one('SELECT 1 x FROM users WHERE username=?',username))err('اسم الدخول مستخدم');run('INSERT INTO users(id,username,name,role,pin_hash,location_id,active) VALUES(?,?,?,?,?,?,1)',uid(),username,name,role,hash(String(pin)),loc_)}
     log(u,'مستخدم',username+' '+role);return{ok:1}});
   // ---- stage 3: staff / attendance / payroll (owner) ----
-  api.listEmployees=(u)=>{need(u,'owner');return q('SELECT id,name,code,location_id,job,salary,hire_date,active FROM employees ORDER BY active DESC,name')};
-  api.saveEmployee=(u,{id,name,code,location_id,job,salary,hire_date,active})=>tx(()=>{need(u,'owner');name=String(name||'').trim();code=String(code||'').trim();if(!name)err('اكتب اسم الموظف');if(!code)err('اكتب رقم البصمة');const sal=+salary;if(!(sal>=0))err('المرتب غلط');
+  api.listEmployees=(u)=>{need(u,'owner');return q('SELECT id,name,code,location_id,job,salary,hire_date,active,shift_start,shift_end,base FROM employees ORDER BY active DESC,name')};
+  api.attEmps=(u)=>{need(u,'manager');let w='1=1',a=[];if(u.role==='manager'&&u.location_id){w='location_id=?';a.push(u.location_id)}
+    return q('SELECT id,name,job,location_id,shift_start,shift_end,active FROM employees WHERE active=1 AND '+w+' ORDER BY name',...a)};
+  api.saveEmployee=(u,{id,name,code,location_id,job,salary,hire_date,active,shift_start,shift_end,base})=>tx(()=>{need(u,'owner');name=String(name||'').trim();code=String(code||'').trim();if(!name)err('اكتب اسم الموظف');if(!code)err('اكتب رقم البصمة');const sal=+salary;if(!(sal>=0))err('المرتب غلط');
+    const ss=hhmm(shift_start)||'10:00',se=hhmm(shift_end)||'18:00';if(mins(se)<=mins(ss))err('وقت الانصراف لازم يكون بعد الحضور');
+    const bs=(base===''||base==null||isNaN(+base))?null:+base;
     if(location_id)loc(location_id);
-    if(id){if(!one('SELECT 1 x FROM employees WHERE id=?',id))err('الموظف غير موجود');if(one('SELECT 1 x FROM employees WHERE code=? AND id<>?',code,id))err('رقم البصمة مستخدم');run('UPDATE employees SET name=?,code=?,location_id=?,job=?,salary=?,hire_date=?,active=? WHERE id=?',name,code,location_id||null,job||'',sal,hire_date||null,active===0?0:1,id)}
-    else{if(one('SELECT 1 x FROM employees WHERE code=?',code))err('رقم البصمة مستخدم');run('INSERT INTO employees(id,name,code,location_id,job,salary,hire_date,active) VALUES(?,?,?,?,?,?,?,1)',uid(),name,code,location_id||null,job||'',sal,hire_date||null)}
+    if(id){if(!one('SELECT 1 x FROM employees WHERE id=?',id))err('الموظف غير موجود');if(one('SELECT 1 x FROM employees WHERE code=? AND id<>?',code,id))err('رقم البصمة مستخدم');run('UPDATE employees SET name=?,code=?,location_id=?,job=?,salary=?,hire_date=?,active=?,shift_start=?,shift_end=?,base=? WHERE id=?',name,code,location_id||null,job||'',sal,hire_date||null,active===0?0:1,ss,se,bs,id)}
+    else{if(one('SELECT 1 x FROM employees WHERE code=?',code))err('رقم البصمة مستخدم');run('INSERT INTO employees(id,name,code,location_id,job,salary,hire_date,active,shift_start,shift_end,base) VALUES(?,?,?,?,?,?,?,1,?,?,?)',uid(),name,code,location_id||null,job||'',sal,hire_date||null,ss,se,bs)}
     log(u,'موظف',name);return{ok:1}});
   api.importPunches=(u,{rows})=>tx(()=>{need(u,'owner');if(!rows||!rows.length)err('الملف فاضي');if(rows.length>20000)err('الملف كبير، قسمه');const byCode={};for(const e of q('SELECT id,code FROM employees'))byCode[e.code]=e.id;
     const unknown={};let n=0;const agg={};
@@ -251,12 +286,100 @@ function make(file){
       if(o){const mn=o.in_time<a.mn?o.in_time:a.mn,mx=o.out_time>a.mx?o.out_time:a.mx;run('UPDATE attendance SET in_time=?,out_time=?,punches=? WHERE emp_id=? AND date=?',mn,mx,a.p,a.emp,a.date)}
       else run('INSERT INTO attendance(emp_id,date,in_time,out_time,punches) VALUES(?,?,?,?,?)',a.emp,a.date,a.mn,a.mx,a.p);n++}
     log(u,'استيراد بصمة',n+' يوم');return{days:n,unknown:Object.keys(unknown)}});
-  api.setAttendance=(u,{emp,date,in_time,out,leave})=>tx(()=>{need(u,'manager');const e=one('SELECT * FROM employees WHERE id=?',emp);if(!e)err('الموظف غير موجود');if(!/^\d{4}-\d{2}-\d{2}$/.test(date||''))err('التاريخ غلط');
-    if(u.role==='manager'&&u.location_id&&e.location_id!==u.location_id)err('الموظف مش في فرعك');
-    const lv=leave?1:0,tin=lv?'':String(in_time||'').slice(0,5),tout=lv?'':String(out||'').slice(0,5);
+  api.setAttendance=(u,{emp,date,in_time,out,leave,note})=>tx(()=>{need(u,'manager');const e=one('SELECT * FROM employees WHERE id=?',emp);canSeeEmp(u,e);if(!/^\d{4}-\d{2}-\d{2}$/.test(date||''))err('التاريخ غلط');
+    const lv=leave?1:0,tin=lv?'':hhmm(in_time),tout=lv?'':hhmm(out);
     if(!lv&&!tin)err('اكتب وقت الحضور أو اختر إجازة');
-    run('INSERT INTO attendance(emp_id,date,in_time,out_time,punches,leave) VALUES(?,?,?,?,?,?) ON CONFLICT(emp_id,date) DO UPDATE SET in_time=excluded.in_time,out_time=excluded.out_time,punches=excluded.punches,leave=excluded.leave',emp,date,tin,tout,tin?2:0,lv);
+    if(tin&&tout&&mins(tout)<=mins(tin))err('وقت الانصراف لازم يكون بعد الحضور');
+    const o=one('SELECT * FROM attendance WHERE emp_id=? AND date=?',emp,date);
+    const was=o?(o.leave?'إجازة':((o.in_time||'—')+' → '+(o.out_time||'—'))):'مفيش';
+    const nw=lv?'إجازة':((tin||'—')+' → '+(tout||'—'));
+    run('INSERT INTO attendance(emp_id,date,in_time,out_time,punches,leave,note) VALUES(?,?,?,?,?,?,?) ON CONFLICT(emp_id,date) DO UPDATE SET in_time=excluded.in_time,out_time=excluded.out_time,punches=excluded.punches,leave=excluded.leave,note=excluded.note',emp,date,tin,tout,tin?2:0,lv,String(note||'').trim());
+    eLog(u,emp,date,'تصحيح حضور','كان '+was+' | بقى '+nw+(note?' | '+String(note).trim():''));
     log(u,'حضور يدوي',e.name+' '+date+(lv?' إجازة':' '+tin));return{ok:1}});
+  api.punch=(u,{date,time,kind})=>tx(()=>{const e=empOfUser(u);if(!e)err('الحساب ده مش مربوط بموظف — كلّم المدير');if(!e.active)err('الموظف مش شغال');
+    const d=todayOf(date),t=hhmm(time)||new Date().toTimeString().slice(0,5);
+    if(!['in','out'].includes(kind))err('نوع البصمة غلط');
+    const o=one('SELECT * FROM attendance WHERE emp_id=? AND date=?',e.id,d);
+    const same=k=>o&&o[k]===t;
+    if(kind==='in'){
+      if(o&&o.in_time){if(same('in_time'))return{ok:1,dup:1,rec:{date:d,in_time:o.in_time,out_time:o.out_time||''},name:e.name};
+        err(o.out_time?'انت قافل يومك خلاص ('+o.in_time+' → '+o.out_time+')':'انت مسجل حضور النهاردة '+o.in_time)}
+      run('INSERT INTO attendance(emp_id,date,in_time,out_time,punches,leave) VALUES(?,?,?,?,1,0) ON CONFLICT(emp_id,date) DO UPDATE SET in_time=excluded.in_time,leave=0',e.id,d,t);
+    }else{
+      if(!o||!o.in_time)err('مسجلتش حضور النهاردة — بصم حضور الأول');
+      if(o.out_time){if(same('out_time'))return{ok:1,dup:1,rec:{date:d,in_time:o.in_time,out_time:o.out_time},name:e.name};
+        err('انت مسجل انصراف خلاص '+o.out_time)}
+      run('UPDATE attendance SET out_time=?,punches=COALESCE(punches,1)+1 WHERE emp_id=? AND date=?',t,e.id,d)}
+    const r=one('SELECT * FROM attendance WHERE emp_id=? AND date=?',e.id,d);
+    log(u,'بصمة '+(kind==='in'?'حضور':'انصراف'),e.name+' '+d+' '+t);
+    return{ok:1,rec:{date:r.date,in_time:r.in_time||'',out_time:r.out_time||''},name:e.name}});
+  api.syncPunches=(u,{punches})=>{const out=[];for(const p of (punches||[]).slice(0,500)){try{const r=api.punch(u,{date:p.date,time:p.time,kind:p.kind});out.push({cuid:p.cuid,ok:1,dup:r.dup||0,rec:r.rec})}catch(e){out.push({cuid:p.cuid,ok:0,error:e.user?e.message:'خطأ'})}}return{results:out}};
+  api.myPunch=(u,{today})=>{const e=empOfUser(u);if(!e)return{linked:0};const d=todayOf(today);
+    const r=one('SELECT * FROM attendance WHERE emp_id=? AND date=?',e.id,d)||{};const sh=shiftOf(e);
+    return{linked:1,emp:{id:e.id,name:e.name,job:e.job||''},date:d,shift:sh,in:r.in_time||'',out:r.out_time||'',leave:r.leave?1:0,note:r.note||''}};
+  api.whoIn=(u,{today})=>{need(u,'manager');const d=todayOf(today);
+    let w='active=1',a=[];if(u.role==='manager'&&u.location_id){w+=' AND location_id=?';a.push(u.location_id)}
+    const emps=q('SELECT id,name,job,location_id,shift_start,shift_end FROM employees WHERE '+w+' ORDER BY name',...a);
+    const ids=emps.map(x=>x.id);const at=ids.length?q('SELECT * FROM attendance WHERE date=? AND emp_id IN ('+ids.map(()=>'?').join(',')+')',d,...ids):[];
+    const rows=emps.map(x=>{const r=at.find(y=>y.emp_id===x.id)||{};const sh=shiftOf(x);
+      let state='none';if(r.leave)state='leave';else if(r.in_time&&!r.out_time)state='in';else if(r.out_time)state='out';
+      const late=r.in_time?Math.max(0,mins(r.in_time)-mins(sh.s)):0;
+      const worked=(r.in_time&&r.out_time)?Math.max(0,mins(r.out_time)-mins(r.in_time)):0;
+      return{id:x.id,name:x.name,job:x.job||'',loc:x.location_id,state,in:r.in_time||'',out:r.out_time||'',shift:sh.s+'-'+sh.e2,late,worked}});
+    return{date:d,rows,counts:{in:rows.filter(x=>x.state==='in').length,out:rows.filter(x=>x.state==='out').length,leave:rows.filter(x=>x.state==='leave').length,none:rows.filter(x=>x.state==='none').length}}};
+  api.monthSheet=(u,{emp,month,today})=>{if(!/^\d{4}-\d{2}$/.test(month||''))err('الشهر غلط');
+    const e=emp?one('SELECT * FROM employees WHERE id=?',emp):empOfUser(u);canSeeEmp(u,e);
+    const [Y,M]=month.split('-').map(Number),dim=new Date(Y,M,0).getDate();
+    const td=todayOf(today);
+    const locRow=e.location_id?one('SELECT off_day FROM locations WHERE id=?',e.location_id):null;
+    const off=(locRow&&locRow.off_day!=null)?+locRow.off_day:+(one("SELECT v FROM settings WHERE k='off_day'")||{v:5}).v;
+    const sh=shiftOf(e);
+    const recs=q('SELECT * FROM attendance WHERE emp_id=? AND date LIKE ?',e.id,month+'-%');const map={};for(const r of recs)map[r.date]=r;
+    const WD=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
+    const rows=[];let tMin=0,tLate=0,tEarly=0,tLeave=0,tAbsent=0,tRest=0,days=0;
+    for(let d=1;d<=dim;d++){const dt=new Date(Y,M-1,d);const ds=month+'-'+String(d).padStart(2,'0');const r=map[ds];
+      const row={date:ds,day:WD[dt.getDay()],in:'',out:'',hours:'',late:0,early:0,leave:0,note:'',absent:0,rest:0,status:''};
+      if(r&&r.leave){row.leave=1;row.note=r.note||'';row.status='leave';tLeave++}
+      else if(r&&r.in_time){row.in=r.in_time;row.out=r.out_time||'';row.note=r.note||'';row.status='in';days++;
+        const w=r.out_time?Math.max(0,mins(r.out_time)-mins(r.in_time)):null;row.hours=w==null?'':w;if(w!=null)tMin+=w;
+        row.late=Math.max(0,mins(r.in_time)-mins(sh.s));tLate+=row.late;
+        row.early=r.out_time?Math.max(0,mins(sh.e2)-mins(r.out_time)):0;tEarly+=row.early}
+      else if(dt.getDay()===off){row.rest=1;row.status='rest';tRest++}
+      else if(ds<td){row.absent=1;row.status='absent';tAbsent++}
+      else {row.status=ds===td?'pending':'future'}
+      rows.push(row)}
+    const adj=q('SELECT * FROM pay_items WHERE emp_id=? AND month=? AND kind IN(?,?) ORDER BY COALESCE(date,ts),ts',e.id,month,'bonus','penalty');
+    const bonus=rnd2(adj.filter(x=>x.kind==='bonus').reduce((a,x)=>a+ +x.amount,0));
+    const deduct=rnd2(adj.filter(x=>x.kind==='penalty').reduce((a,x)=>a+ +x.amount,0));
+    const base=(e.base==null||e.base==='')?null:rnd2(e.base);
+    const net=rnd2((base||0)+bonus-deduct);
+    return{emp:{id:e.id,name:e.name,job:e.job||'',loc:e.location_id,base,shift:sh},offDay:off,
+      month,rows,adj:adj.map(x=>({id:x.id,kind:x.kind,date:x.date||String(x.ts||'').slice(0,10),amount:money(x.amount),reason:x.note||''})),
+      totals:{days,minutes:tMin,hours:rnd2(tMin/60),late:tLate,early:tEarly,leave:tLeave,absent:tAbsent,rest:tRest,offDay:off,bonus,deduct,base,net},
+      log:q('SELECT ts,action,detail,by_user FROM emp_log WHERE emp_id=? AND substr(COALESCE(NULLIF(date,\'\'),ts),1,7)=? ORDER BY id DESC LIMIT 80',e.id,month)}};
+  api.addAdj=(u,{emp,date,kind,amount,reason})=>tx(()=>{need(u,'manager');const e=one('SELECT * FROM employees WHERE id=?',emp);canSeeEmp(u,e);
+    if(!['bonus','penalty'].includes(kind))err('النوع غلط');const a=rnd2(amount);if(!(a>0))err('المبلغ غلط');
+    const rs=String(reason||'').trim();if(!rs)err('اكتب السبب');
+    const d=todayOf(date),mo=d.slice(0,7),id=uid();
+    run('INSERT INTO pay_items(id,emp_id,month,kind,amount,note,ts,user_id,date) VALUES(?,?,?,?,?,?,?,?,?)',id,emp,mo,kind,a,rs,now(),u.id,d);
+    eLog(u,emp,d,kind==='bonus'?'إضافة مكافأة':'إضافة خصم',rnd2(a)+' ج.م — '+rs);log(u,kind==='bonus'?'مكافأة':'خصم',e.name+' '+a);
+    return{id}});
+  api.delAdj=(u,{id})=>tx(()=>{need(u,'manager');const x=one('SELECT * FROM pay_items WHERE id=?',id);if(!x)err('البند مش موجود');
+    const e=one('SELECT * FROM employees WHERE id=?',x.emp_id);canSeeEmp(u,e);
+    run('DELETE FROM pay_items WHERE id=?',id);
+    eLog(u,x.emp_id,x.date||String(x.ts||'').slice(0,10),x.kind==='bonus'?'حذف مكافأة':'حذف خصم',rnd2(x.amount)+' ج.م — '+(x.note||''));
+    log(u,'حذف بند',e.name+' '+x.amount);return{ok:1}});
+  api.setOffDay=(u,{location,day})=>tx(()=>{need(u,'manager');const d=+day;if(!(d>=0&&d<=6))err('اليوم غلط');
+    const l=one('SELECT * FROM locations WHERE id=?',location);if(!l)err('الفرع مش موجود');
+    if(u.role==='manager'&&u.location_id&&l.id!==u.location_id)err('ده فرع تاني');
+    run('UPDATE locations SET off_day=? WHERE id=?',d,l.id);log(u,'يوم الراحة',l.name+' '+d);return{ok:1}});
+  api.setAttRates=(u,{late,absent})=>tx(()=>{need(u,'manager');const L=+late||0,A=+absent||0;if(L<0||A<0)err('السعر غلط');
+    run("INSERT INTO settings(k,v) VALUES('late_rate',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",String(rnd2(L)));
+    run("INSERT INTO settings(k,v) VALUES('absent_rate',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",String(money(A)));return{ok:1}});
+  api.setShift=(u,{emp,start,end})=>tx(()=>{need(u,'manager');const e=one('SELECT * FROM employees WHERE id=?',emp);canSeeEmp(u,e);
+    const a=hhmm(start),b=hhmm(end);if(!a||!b)err('الوقت غلط');if(mins(b)<=mins(a))err('وقت الانصراف لازم يكون بعد الحضور');
+    run('UPDATE employees SET shift_start=?,shift_end=? WHERE id=?',a,b,emp);
+    eLog(u,emp,'','تعديل الشيفت','من '+((e.shift_start||'—')+' → '+(e.shift_end||'—'))+' لـ '+(a+' → '+b));log(u,'شيفت',e.name+' '+a+'-'+b);return{ok:1}});
   api.addPayItem=(u,{emp,month,kind,amount,note,variantId,qty})=>tx(()=>{need(u,'owner');if(!one('SELECT 1 x FROM employees WHERE id=?',emp))err('الموظف غير موجود');if(!/^\d{4}-\d{2}$/.test(month))err('الشهر غلط');const a=+amount;if(!(a>0))err('المبلغ غلط');if(!['advance','bonus','penalty','withdrawal'].includes(kind))err('النوع غلط');
     if(kind==='withdrawal'&&variantId){const qn=+qty;if(!(qn>0))err('الكمية غلط');const e2=one('SELECT * FROM employees WHERE id=?',emp);const l2=e2.location_id||'b1';if(qn>stock(l2,variantId))err('الرصيد مش كفاية');move({loc:l2,v:variantId,qty:-qn,kind:'emp_out',user:u.id,reason:'سحب موظف '+e2.name});}
     run('INSERT INTO pay_items(id,emp_id,month,kind,amount,note,ts,user_id) VALUES(?,?,?,?,?,?,?,?)',uid(),emp,month,kind,a,note||'',now(),u.id);log(u,'بند مرتب',kind+' '+a);return{ok:1}});
@@ -265,7 +388,8 @@ function make(file){
     const td=today&&today.slice(0,7)===month?+today.slice(8,10):(today&&today.slice(0,7)<month?0:dim);const off=+(one("SELECT v FROM settings WHERE k='off_day'")||{v:5}).v;const start=(one("SELECT v FROM settings WHERE k='shift_start'")||{v:'10:00'}).v;
     return q('SELECT * FROM employees ORDER BY active DESC,name').map(e=>{const pad=d=>month+'-'+String(d).padStart(2,'0');
       let wd=0;for(let d=1;d<=td;d++){const dt=new Date(Y,M-1,d);if(dt.getDay()===off)continue;if(e.hire_date&&pad(d)<e.hire_date)continue;wd++}
-      const at=q('SELECT * FROM attendance WHERE emp_id=? AND date LIKE ?',e.id,month+'-%');const present=at.length;const late=at.filter(a=>!a.leave&&a.in_time&&a.in_time>start).length;const leave=at.filter(a=>a.leave).length;
+      const st=hhmm(e.shift_start)||start;
+      const at=q('SELECT * FROM attendance WHERE emp_id=? AND date LIKE ?',e.id,month+'-%');const present=at.length;const late=at.filter(a=>!a.leave&&a.in_time&&a.in_time>st).length;const leave=at.filter(a=>a.leave).length;
       const absent=Math.max(0,wd-present),daily=e.salary/30,ded=Math.round(absent*daily*100)/100;
       const it=q('SELECT kind,SUM(amount) s FROM pay_items WHERE emp_id=? AND month=? GROUP BY kind',e.id,month);const g=k=>(it.find(x=>x.kind===k)||{s:0}).s;
       const net=Math.round((e.salary-ded-g('advance')-g('penalty')-g('withdrawal')+g('bonus'))*100)/100;
