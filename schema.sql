@@ -1,6 +1,6 @@
 -- نظامي ستوك: stage 1 schema (SQLite, node:sqlite). Stock = sum of movements.
-CREATE TABLE locations(id TEXT PRIMARY KEY,name TEXT NOT NULL,type TEXT NOT NULL CHECK(type IN('warehouse','branch')),active INT DEFAULT 1);
-CREATE TABLE users(id TEXT PRIMARY KEY,username TEXT UNIQUE,name TEXT,role TEXT CHECK(role IN('owner','manager','cashier')),pin_hash TEXT,location_id TEXT,active INT DEFAULT 1);
+CREATE TABLE locations(id TEXT PRIMARY KEY,name TEXT NOT NULL,type TEXT NOT NULL CHECK(type IN('warehouse','branch')),active INT DEFAULT 1,off_day INTEGER);
+CREATE TABLE users(id TEXT PRIMARY KEY,username TEXT UNIQUE,name TEXT,role TEXT CHECK(role IN('owner','manager','cashier')),pin_hash TEXT,location_id TEXT,active INT DEFAULT 1,employee_id TEXT);
 CREATE TABLE suppliers(id TEXT PRIMARY KEY,name TEXT NOT NULL,kind TEXT DEFAULT 'factory',phone TEXT,note TEXT);
 CREATE TABLE products(id TEXT PRIMARY KEY,name TEXT,code TEXT,category TEXT,cost REAL,price REAL,supplier_id TEXT,image TEXT);
 CREATE TABLE variants(id TEXT PRIMARY KEY,product_id TEXT,size TEXT,color TEXT,barcode TEXT UNIQUE,min_qty INT DEFAULT 2);
@@ -21,9 +21,10 @@ CREATE TABLE supplier_txn(id TEXT PRIMARY KEY,ts TEXT,supplier_id TEXT,kind TEXT
 CREATE INDEX st_sup ON supplier_txn(supplier_id,ts);
 CREATE TABLE expenses(id TEXT PRIMARY KEY,ts TEXT,location_id TEXT,category TEXT,amount REAL,note TEXT,user_id TEXT);
 
-CREATE TABLE employees(id TEXT PRIMARY KEY,name TEXT,code TEXT UNIQUE,location_id TEXT,job TEXT,salary REAL DEFAULT 0,hire_date TEXT,active INT DEFAULT 1);
-CREATE TABLE attendance(emp_id TEXT,date TEXT,in_time TEXT,out_time TEXT,punches INT,leave INT NOT NULL DEFAULT 0,PRIMARY KEY(emp_id,date));
-CREATE TABLE pay_items(id TEXT PRIMARY KEY,emp_id TEXT,month TEXT,kind TEXT CHECK(kind IN('advance','bonus','penalty','withdrawal')),amount REAL,note TEXT,ts TEXT,user_id TEXT);
+CREATE TABLE employees(id TEXT PRIMARY KEY,name TEXT,code TEXT UNIQUE,location_id TEXT,job TEXT,salary REAL DEFAULT 0,hire_date TEXT,active INT DEFAULT 1,shift_start TEXT,shift_end TEXT,base REAL);
+CREATE TABLE attendance(emp_id TEXT,date TEXT,in_time TEXT,out_time TEXT,punches INT,leave INT NOT NULL DEFAULT 0,note TEXT,PRIMARY KEY(emp_id,date));
+CREATE TABLE emp_log(id INTEGER PRIMARY KEY AUTOINCREMENT,ts TEXT,emp_id TEXT,date TEXT,action TEXT,detail TEXT,by_user TEXT);
+CREATE TABLE pay_items(id TEXT PRIMARY KEY,emp_id TEXT,month TEXT,kind TEXT CHECK(kind IN('advance','bonus','penalty','withdrawal')),amount REAL,note TEXT,ts TEXT,user_id TEXT,date TEXT);
 
 -- stage 4: customers + آجل ledger
 CREATE TABLE customers(id TEXT PRIMARY KEY,name TEXT NOT NULL,phone TEXT,note TEXT,active INT DEFAULT 1);
