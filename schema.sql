@@ -2,7 +2,7 @@
 CREATE TABLE locations(id TEXT PRIMARY KEY,name TEXT NOT NULL,type TEXT NOT NULL CHECK(type IN('warehouse','branch')),active INT DEFAULT 1);
 CREATE TABLE users(id TEXT PRIMARY KEY,username TEXT UNIQUE,name TEXT,role TEXT CHECK(role IN('owner','manager','cashier')),pin_hash TEXT,location_id TEXT,active INT DEFAULT 1);
 CREATE TABLE suppliers(id TEXT PRIMARY KEY,name TEXT NOT NULL,kind TEXT DEFAULT 'factory',phone TEXT,note TEXT);
-CREATE TABLE products(id TEXT PRIMARY KEY,name TEXT,category TEXT,cost REAL,price REAL,supplier_id TEXT,image TEXT);
+CREATE TABLE products(id TEXT PRIMARY KEY,name TEXT,code TEXT,category TEXT,cost REAL,price REAL,supplier_id TEXT,image TEXT);
 CREATE TABLE variants(id TEXT PRIMARY KEY,product_id TEXT,size TEXT,color TEXT,barcode TEXT UNIQUE,min_qty INT DEFAULT 2);
 -- every stock change is one row; qty is signed
 CREATE TABLE moves(id INTEGER PRIMARY KEY AUTOINCREMENT,ts TEXT,location_id TEXT,variant_id TEXT,qty INT,
