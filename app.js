@@ -108,15 +108,15 @@ VIEWS.pos=m=>{if(!S.cart){try{S.cart=JSON.parse(sessionStorage.nzcart||'[]').fil
    +'<div id="pk"></div>'
    +'<div class="mute hk" style="font-size:12px;margin:6px 0">F1 مسح · F2 خصم · F3 المدفوع · F4 حفظ وطباعة · F5 تحديث · F6 مرتجع · F7 الدرج · F8 رجوع</div>'
    +'<div class="ivwrap"><div class="tw ivt" id="cart"></div><div class="ivtot">'
-     +'<div class="tr"><label>الخصم</label><input id="ds" type="number" inputmode="decimal" value="'+(S.disc||'')+'"></div>'
-     +'<div class="tr"><label>إجمالي النسبة</label><span class="pct"><input id="pc" type="number" inputmode="decimal" value=""><i>٪</i></span></div>'
+     +'<div class="tr"><label>الخصم</label><span class="amt"><input id="ds" type="number" inputmode="decimal" value="'+(S.disc||'')+'"><i class="u">ج.م</i></span></div>'
+     +'<div class="tr"><label>إجمالي النسبة</label><span class="pct"><input id="pc" type="number" inputmode="decimal" value=""><i>%</i></span></div>'
      +'<div id="capn" style="display:none;color:var(--red);font-size:13px;padding:0 2px 6px;line-height:1.5"></div>'
-     +'<div class="tr"><label>قيمة الفاتورة</label><b class="num" id="vSub">0</b></div>'
+     +'<div class="tr"><label>قيمة الفاتورة</label><span class="amt"><b class="num" id="vSub">0</b><i class="u">ج.م</i></span></div>'
      +'<div class="tr"><label>طريقة الدفع</label><select id="py">'+PAYS.map(p=>'<option value="'+p[0]+'"'+(S.pay===p[0]?' selected':'')+'>'+p[1]+'</option>').join('')+'</select></div>'
-     +'<div class="tr"><label>المدفوع</label><input id="pd" type="number" inputmode="decimal" value="'+(S.paid==null?'':S.paid)+'" placeholder=""></div>'
-     +'<div class="tr"><label>المتبقي</label><b class="num" id="vRem">0</b></div>'
-     +'<div class="tr" id="chgRow" style="display:none"><label>الباقي للعميل</label><b class="num" id="vChg">0</b></div>'
-     +'<div class="tr big netlast"><label>الصافي</label><b class="num" id="vNet">0</b></div>'
+     +'<div class="tr"><label>المدفوع</label><span class="amt"><input id="pd" type="number" inputmode="decimal" value="'+(S.paid==null?'':S.paid)+'" placeholder=""><i class="u">ج.م</i></span></div>'
+     +'<div class="tr"><label>المتبقي</label><span class="amt"><b class="num" id="vRem">0</b><i class="u">ج.م</i></span></div>'
+     +'<div class="tr" id="chgRow" style="display:none"><label>الباقي للعميل</label><span class="amt"><b class="num" id="vChg">0</b><i class="u">ج.م</i></span></div>'
+     +'<div class="tr big netlast"><label>الصافي</label><span class="amt"><b class="num" id="vNet">0</b><i class="u">ج.م</i></span></div>'
    +'</div></div>'
    +'<div class="row" style="margin-top:12px"><button class="btn gold big" id="fin" disabled>تم</button></div>'
    +'</div>';
@@ -135,16 +135,16 @@ VIEWS.pos=m=>{if(!S.cart){try{S.cart=JSON.parse(sessionStorage.nzcart||'[]').fil
     $('#cart').innerHTML='<table><tr><th>رقم</th><th>كود القطعة</th><th>اسم الصنف</th><th>الوحدة</th><th>العدد</th><th>السعر</th><th>الإجمالي</th><th>حذف</th></tr>'
       +(c.length?c.map((x,i)=>{const v=V[x.id],p=P[v.productId];return '<tr><td class="num">'+(i+1)+'</td><td class="num">'+esc(p.code||'—')+'</td><td><b>'+esc(vname(x.id))+'</b>'+(x.qty<0?' <span class="tag r">مرتجع</span>':'')+(x.promo?'<div style="font-size:12px;color:var(--green)">'+esc(x.promo)+'</div>':'')+(x.qty<0?'<label style="font-size:13px;display:block;margin-top:2px"><input type="checkbox" data-df="'+i+'" style="width:auto"'+(x.defect?' checked':'')+'> عيب مصنع</label>':'')+'</td><td>قطعة</td><td><span class="q" style="display:inline-flex;gap:4px;align-items:center"><button data-m="'+i+'">−</button><b class="num" style="min-width:22px;display:inline-block;text-align:center">'+Math.abs(x.qty)+'</b><button data-p="'+i+'">+</button></span></td><td class="num">'+(isMgr()?'<input data-pr="'+i+'" type="number" inputmode="decimal" value="'+x.price+'" style="width:96px;padding:6px;text-align:center">':fmt(x.price))+(x.orig!=null&&Math.abs(x.price-x.orig)>1e-9?'<div style="font-size:11px;color:var(--red);font-weight:700">معدّل</div>':'')+'</td><td class="num"><b>'+fmt(x.price*x.qty)+'</b></td><td><button class="btn sm red" data-x="'+i+'">✕</button></td></tr>'}).join('')
       :'<tr><td colspan="8" class="mute" style="text-align:center;padding:20px">امسح الباركود أو اكتب كود القطعة — كل مسحة بتفتح سطر جديد</td></tr>')+'</table>';
-    $('#vSub').textContent=fmt(sub)+' ج.م';$('#vNet').textContent=fmt(tot)+' ج.م';
-    $('#vRem').textContent=fmt(rem)+' ج.م';$('#vRem').style.color=rem>0?'var(--red)':'';
-    $('#chgRow').style.display=chg>0?'':'none';if(chg>0)$('#vChg').textContent=fmt(chg)+' ج.م';
+    $('#vSub').textContent=fmt(sub);$('#vNet').textContent=fmt(tot);
+    $('#vRem').textContent=fmt(rem);$('#vRem').style.color=rem>0?'var(--red)':'';
+    $('#chgRow').style.display=chg>0?'':'none';if(chg>0)$('#vChg').textContent=fmt(chg);
     if(document.activeElement!==$('#ds'))$('#ds').value=S.disc?S.disc:'';
     if(document.activeElement!==$('#pc'))$('#pc').value=sub>0?(Math.round(S.disc/sub*10000)/100):'';
     if(document.activeElement!==$('#pd'))$('#pd').value=S.paid==null?'':S.paid;
     $('#pd').placeholder=S.pay==='credit'?'0':fmt(tot);
     const cap=CAPU[D.me.role]||1,over=sub>0&&S.disc>sub*cap+1e-9;
     $('#capn').style.display=over?'block':'none';
-    $('#capn').textContent=over?('الخصم أكبر من المسموح ليك — أقصى '+Math.round(cap*100)+'٪ = '+fmt(sub*cap)+' ج.م'):'';
+    $('#capn').textContent=over?('الخصم أكبر من المسموح ليك — أقصى '+Math.round(cap*100)+'% = '+fmt(sub*cap)+' ج.م'):'';
     $('#fin').disabled=!c.length;
     const qa=(s,f)=>$('#cart').querySelectorAll(s).forEach(b=>b.onclick=()=>{f(+b.dataset[Object.keys(b.dataset)[0]]);draw()});
     qa('[data-m]',i=>{const x=S.cart[i],n=Math.abs(x.qty)-1;if(!n)S.cart.splice(i,1);else x.qty=x.qty<0?-n:n});
@@ -170,13 +170,13 @@ function receipt(s){try{sessionStorage.removeItem('nzcart')}catch(e){}
   const sub=s.items.reduce((a,x)=>a+x.price*x.qty,0);
   const rows=s.items.map((i,k)=>{const v=V[i.id],p=P[v.productId];return '<tr><td class="num">'+(k+1)+'</td><td class="num cd">'+esc(p.code||'—')+'</td><td class="nm">'+esc(vname(i.id))+'<div class="num bc">'+esc(v.barcode)+'</div></td><td class="num">'+Math.abs(i.qty)+'</td><td class="num">'+fmt(i.price)+'</td><td class="num">'+fmt(i.price*i.qty)+'</td></tr>'}).join('');
   modal('<div class="rc" id="rcp"><h3>'+esc(D.settings.shop||'')+'</h3><div style="text-align:center">'+esc(lname(s.loc))+'</div><div class="l"><span>رقم الفاتورة</span><span class="num">'+esc(s.no)+'</span></div>'+(s.off?'<div style="border:1px dashed #000;padding:3px;margin:4px 0;text-align:center">فاتورة أوفلاين، هتترفع لما النت يرجع</div>':'')+'<div class="l"><span>التاريخ والوقت</span><span class="num">'+dd(s.ts)+' · '+tt(s.ts)+'</span></div><div class="l"><span>اسم العميل</span><span>'+esc(s.custName||'عميل نقدي')+'</span></div><div class="l"><span>اسم البائع</span><span>'+esc(s.user)+'</span></div><hr><table class="rct"><colgroup><col style="width:8%"><col style="width:22%"><col style="width:28%"><col style="width:10%"><col style="width:15%"><col style="width:17%"></colgroup><tr><th>رقم</th><th>كود القطعة</th><th>اسم الصنف</th><th>العدد</th><th>السعر</th><th>الإجمالي</th></tr>'+rows+'</table><hr>'
-   +'<div class="l"><span>الخصم</span><span>'+fmt(s.disc||0)+'</span></div>'
-   +'<div class="l"><span>إجمالي النسبة</span><span class="num">'+(sub>0?(Math.round((s.disc||0)/sub*10000)/100):0)+'٪</span></div>'
-   +'<div class="l"><span>قيمة الفاتورة</span><span>'+fmt(sub)+'</span></div>'
+   +'<div class="l"><span>الخصم</span><span>'+fmt(s.disc||0)+' ج.م</span></div>'
+   +'<div class="l"><span>إجمالي النسبة</span><span class="num">'+(sub>0?(Math.round((s.disc||0)/sub*10000)/100):0)+'%</span></div>'
+   +'<div class="l"><span>قيمة الفاتورة</span><span>'+fmt(sub)+' ج.م</span></div>'
    +'<div class="l"><span>طريقة الدفع</span><span>'+((PAYS.find(p=>p[0]===s.pay)||[])[1]||'')+'</span></div>'
-   +'<div class="l"><span>المدفوع</span><span>'+fmt(s.paid)+'</span></div>'
+   +'<div class="l"><span>المدفوع</span><span>'+fmt(s.paid)+' ج.م</span></div>'
    +'<div class="l"><b>المتبقي</b><b>'+fmt(Math.max(0,s.total-s.paid))+' ج.م</b></div>'
-   +(s.paid>s.total?'<div class="l"><span>الباقي للعميل</span><span>'+fmt(s.paid-s.total)+'</span></div>':'')
+   +(s.paid>s.total?'<div class="l"><span>الباقي للعميل</span><span>'+fmt(s.paid-s.total)+' ج.م</span></div>':'')
    +'<div class="l net"><b>الصافي</b><b>'+fmt(s.total)+' ج.م</b></div>'
    +'<hr><div style="text-align:center">'+esc(D.settings.footer||'شكراً لزيارتكم')+'</div></div><div class="row" style="margin-top:12px"><button class="btn" id="pr">طباعة</button><button class="btn ghost" id="nw">فاتورة جديدة</button></div>');
   $('#nw').onclick=()=>{closeModal();render()};if(S.ap&&Date.now()-S.ap<8000){S.ap=0;setTimeout(()=>$('#pr')&&$('#pr').click(),150)}$('#pr').onclick=()=>{const w=window.open('','_blank','width=420,height=640');if(!w){toast('اسمح بالنوافذ المنبثقة',1);return}
