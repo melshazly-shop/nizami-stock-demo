@@ -1,0 +1,7 @@
+Public demo mode.
+
+When this file exists, boot.js and server.js use the data-public/ directory and
+ignore HF_DATA_REPO/HF_TOKEN, so the public demo runs on its own synthetic database.
+The shop's real database stays untouched in the private HF dataset snapshot.
+
+To restore the real data on the server: delete this file and redeploy.
