@@ -1,7 +1,8 @@
 'use strict';
 const http=require('http'),fs=require('fs'),path=require('path');
 const BUILD=((fs.readFileSync(path.join(__dirname,'sw.js'),'utf8').match(/VER='([^']+)'/)||[])[1])||'';
-const PORT=process.env.PORT||3100,DIR=process.env.DATA_DIR||path.join(__dirname,'data'),FILE=path.join(DIR,'nizami.db');
+const PUBLIC=fs.existsSync(path.join(__dirname,'PUBLIC_DEMO'));
+const PORT=process.env.PORT||3100,DIR=process.env.DATA_DIR||path.join(__dirname,PUBLIC?'data-public':'data'),FILE=path.join(DIR,'nizami.db');
 fs.mkdirSync(DIR,{recursive:true});
 const {make,UErr}=require('./core.js');
 const C=make(FILE);if(C.fresh||!C.one('SELECT 1 x FROM locations LIMIT 1'))C.seedDemo();
@@ -10,7 +11,7 @@ const PUB=fs.existsSync(path.join(__dirname,'public'))?path.join(__dirname,'publ
 const MIME={'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.css':'text/css','.svg':'image/svg+xml','.ttf':'font/ttf','.png':'image/png'};
 const fails={};
 // Optional Hugging Face dataset snapshot (demo persistence across free-tier restarts)
-const HF_REPO=process.env.HF_DATA_REPO,HF_TOK=process.env.HF_TOKEN;let dirty=false,pushing=false;
+const HF_REPO=PUBLIC?null:process.env.HF_DATA_REPO,HF_TOK=PUBLIC?null:process.env.HF_TOKEN;let dirty=false,pushing=false;
 async function push(){if(!HF_REPO||!HF_TOK||pushing||!dirty)return;pushing=true;dirty=false;const snap=path.join(DIR,'snap.db');
   try{try{fs.unlinkSync(snap)}catch(e){}C.db.exec("VACUUM INTO '"+snap.replace(/'/g,"''")+"'");
     const nd=JSON.stringify({key:'header',value:{summary:'nizami db'}})+'\n'+JSON.stringify({key:'file',value:{path:'nizami-db.b64.txt',encoding:'base64',content:Buffer.from(fs.readFileSync(snap).toString('base64')).toString('base64')}});
@@ -27,7 +28,7 @@ function view(u){const locs=visibleLocs(u);const stock={};
    products:C.q('SELECT id,name,category,price,supplier_id,cost FROM products').map(p=>u.role==='cashier'?{...p,cost:undefined}:p),
    variants:C.q('SELECT id,product_id productId,size,color,barcode,min_qty minQty FROM variants'),suppliers:C.q('SELECT id,name,kind FROM suppliers'),customers:C.q('SELECT id,name,phone FROM customers WHERE active=1 ORDER BY name'),
    pending:u.role==='cashier'?0:C.incoming(u).filter(t=>t.canRecv).length,stock,settings:Object.fromEntries(C.q('SELECT k,v FROM settings').map(r=>[r.k,r.v])),lic:LIC.status(),
-   build:BUILD,promos:C.q("SELECT id,name,pct,from_d,to_d,category FROM promos WHERE active=1"),
+   build:BUILD,publicMode:PUBLIC,promos:C.q("SELECT id,name,pct,from_d,to_d,category FROM promos WHERE active=1"),
    recent:C.q('SELECT s.no,s.ts,s.total,s.location_id loc,u.name user FROM sales s JOIN users u ON u.id=s.user_id ORDER BY s.ts DESC LIMIT 15')}}
 http.createServer((req,res)=>{
   const send=(c,o)=>{res.writeHead(c,{'content-type':'application/json;charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(o))};
