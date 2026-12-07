@@ -100,7 +100,7 @@ VIEWS.pos=m=>{if(!S.cart){try{S.cart=JSON.parse(sessionStorage.nzcart||'[]').fil
    +'<div class="card">'
    +'<div class="ivh">'
      +'<div class="fld"><label>رقم الفاتورة</label><b class="num">'+esc(D.nextNo||'تلقائي')+'</b></div>'
-     +'<div class="fld"><label>التاريخ والوقت</label><b class="num">'+dd(nowIso)+' · '+tt(nowIso)+'</b></div>'
+     +'<div class="fld dt"><div class="dtl"><label>التاريخ</label><b class="num">'+dd(nowIso)+'</b></div><div class="dtl"><label>الوقت</label><b class="num">'+tt(nowIso)+'</b></div></div>'
      +'<div class="fld"><label>اسم العميل</label><div class="row" style="gap:6px"><select id="cu">'+custOpts+'</select><button class="btn ghost sm fix" id="nc" title="عميل جديد">+</button></div></div>'
      +'<div class="fld"><label>اسم البائع</label><b>'+esc(D.me.name)+'</b></div>'
    +'</div>'
