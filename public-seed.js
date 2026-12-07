@@ -9,15 +9,18 @@ module.exports=(C)=>{
   const vB=pick('بلوزة قطن',0), vB2=pick('بلوزة قطن',1), vD=pick('فستان سهرة',0), vJ=pick('بنطلون جينز',0), vJ2=pick('بنطلون جينز',1);
   if(!vB||!vD||!vJ)return;
   const cuid=()=>'D'+Math.random().toString(36).slice(2,8).toUpperCase();
+  // sell at the same price the app computes (promo included) so no line looks like a price override
+  const PP=id=>{const pr=C.promoFor(id);if(pr)return pr.price;const r=C.q('SELECT p.price pr FROM variants v JOIN products p ON p.id=v.product_id WHERE v.id=?',id);return (r[0]||{}).pr};
+  const pB=PP(vB),pD=PP(vD),pJ=PP(vJ),pJ2=PP(vJ2);
   C.receive(owner,{location:'w0',supplier:'s1',note:'توريد شتاء',items:[{variantId:vB,qty:24,cost:90},{variantId:vB2,qty:12,cost:90,defect:1},{variantId:vD,qty:10,cost:400}]});
   const t1=C.transfer(owner,{from:'w0',to:'b1',items:[{variantId:vB,qty:6},{variantId:vJ,qty:4}]});
   C.receiveTransfer(mgr,{id:t1.id,lines:[{variantId:vB,qty:6},{variantId:vJ,qty:4}]});
   C.transfer(owner,{from:'w0',to:'b2',items:[{variantId:vD,qty:3}]});
-  C.sale(mgr,{location:'b1',items:[{variantId:vB,qty:2,price:150}],pay:'cash',paid:300,cuid:cuid()});
-  C.sale(mgr,{location:'b1',items:[{variantId:vD,qty:1,price:790}],discount:50,pay:'wallet',paid:740,cuid:cuid()});
-  C.sale(mgr,{location:'b1',items:[{variantId:vJ,qty:1,price:390}],pay:'instapay',paid:390,cuid:cuid()});
-  C.sale(owner,{location:'b2',items:[{variantId:vB,qty:1,price:150},{variantId:vJ2,qty:1,price:390}],pay:'cash',paid:540,cuid:cuid()});
-  C.sale(mgr,{location:'b1',items:[{variantId:vD,qty:1,price:790}],pay:'credit',paid:300,customer:'c1',cuid:cuid()});
+  C.sale(mgr,{location:'b1',items:[{variantId:vB,qty:2,price:pB}],pay:'cash',paid:2*pB,cuid:cuid()});
+  C.sale(mgr,{location:'b1',items:[{variantId:vD,qty:1,price:pD}],discount:50,pay:'wallet',paid:pD-50,cuid:cuid()});
+  C.sale(mgr,{location:'b1',items:[{variantId:vJ,qty:1,price:pJ}],pay:'instapay',paid:pJ,cuid:cuid()});
+  C.sale(owner,{location:'b2',items:[{variantId:vB,qty:1,price:pB},{variantId:vJ2,qty:1,price:pJ2}],pay:'cash',paid:pB+pJ2,cuid:cuid()});
+  C.sale(mgr,{location:'b1',items:[{variantId:vD,qty:1,price:pD}],pay:'credit',paid:300,customer:'c1',cuid:cuid()});
   C.addExpense(mgr,{location:'b1',category:'كهربا',amount:350,note:'فاتورة الشهر'});
   C.addExpense(owner,{location:'b2',category:'نظافة',amount:150,note:'مستلزمات'});
   C.openShift(cash,{location:'b1',opening:500});
