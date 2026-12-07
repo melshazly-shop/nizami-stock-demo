@@ -23,6 +23,7 @@ function open(file){
   try{db.exec("ALTER TABLE attendance ADD COLUMN note TEXT")}catch(e){}
   try{db.exec("ALTER TABLE pay_items ADD COLUMN date TEXT")}catch(e){}
   try{db.exec("ALTER TABLE locations ADD COLUMN off_day INTEGER")}catch(e){}
+  try{db.exec("UPDATE employees SET base=salary WHERE base IS NULL AND salary IS NOT NULL AND salary>0")}catch(e){}
   db.exec("CREATE TABLE IF NOT EXISTS emp_log(id INTEGER PRIMARY KEY AUTOINCREMENT,ts TEXT,emp_id TEXT,date TEXT,action TEXT,detail TEXT,by_user TEXT)")
   db.exec("CREATE TABLE IF NOT EXISTS transfer_lines(id INTEGER PRIMARY KEY AUTOINCREMENT,transfer_id TEXT,variant_id TEXT,qty_sent INT,qty_recv INT)");
   {const mv=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='moves'").get();
@@ -272,9 +273,10 @@ function make(file){
   api.listEmployees=(u)=>{need(u,'owner');return q('SELECT id,name,code,location_id,job,salary,hire_date,active,shift_start,shift_end,base FROM employees ORDER BY active DESC,name')};
   api.attEmps=(u)=>{need(u,'manager');let w='1=1',a=[];if(u.role==='manager'&&u.location_id){w='location_id=?';a.push(u.location_id)}
     return q('SELECT id,name,job,location_id,shift_start,shift_end,active FROM employees WHERE active=1 AND '+w+' ORDER BY name',...a)};
-  api.saveEmployee=(u,{id,name,code,location_id,job,salary,hire_date,active,shift_start,shift_end,base})=>tx(()=>{need(u,'owner');name=String(name||'').trim();code=String(code||'').trim();if(!name)err('اكتب اسم الموظف');if(!code)err('اكتب رقم البصمة');const sal=+salary;if(!(sal>=0))err('المرتب غلط');
+  api.saveEmployee=(u,{id,name,code,location_id,job,salary,hire_date,active,shift_start,shift_end,base})=>tx(()=>{need(u,'owner');name=String(name||'').trim();code=String(code||'').trim();if(!name)err('اكتب اسم الموظف');if(!code)err('اكتب رقم البصمة');
     const ss=hhmm(shift_start)||'10:00',se=hhmm(shift_end)||'18:00';if(mins(se)<=mins(ss))err('وقت الانصراف لازم يكون بعد الحضور');
-    const bs=(base===''||base==null||isNaN(+base))?null:+base;
+    const raw=(base!==undefined&&base!==null&&base!=='')?base:((salary!==undefined&&salary!==null&&salary!=='')?salary:'');
+    const bs=(raw===''||raw==null||isNaN(+raw)||+raw<0)?null:rnd2(+raw);const sal=bs==null?0:bs;
     if(location_id)loc(location_id);
     if(id){if(!one('SELECT 1 x FROM employees WHERE id=?',id))err('الموظف غير موجود');if(one('SELECT 1 x FROM employees WHERE code=? AND id<>?',code,id))err('رقم البصمة مستخدم');run('UPDATE employees SET name=?,code=?,location_id=?,job=?,salary=?,hire_date=?,active=?,shift_start=?,shift_end=?,base=? WHERE id=?',name,code,location_id||null,job||'',sal,hire_date||null,active===0?0:1,ss,se,bs,id)}
     else{if(one('SELECT 1 x FROM employees WHERE code=?',code))err('رقم البصمة مستخدم');run('INSERT INTO employees(id,name,code,location_id,job,salary,hire_date,active,shift_start,shift_end,base) VALUES(?,?,?,?,?,?,?,1,?,?,?)',uid(),name,code,location_id||null,job||'',sal,hire_date||null,ss,se,bs)}
