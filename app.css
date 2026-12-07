@@ -53,7 +53,7 @@ table{width:100%;border-collapse:collapse;border:1.5px solid #b9b2a4}th,td{paddi
 .ivh .fld{display:flex;flex-direction:column;gap:3px;min-width:0}
 .ivh .fld>label{font-size:12px;color:var(--mute)}
 .ivh .fld>b{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ivh select{padding:9px}
+.ivh .fld>b.num{text-align:right}.ivh .fld.dt{gap:2px}.ivh .fld.dt .dtl{display:flex;align-items:baseline;gap:6px;min-width:0;border:0;background:none;padding:0;margin:0}.ivh .fld.dt .dtl>label{font-size:12px;color:var(--mute);flex:0 0 auto}.ivh .fld.dt .dtl>b{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ivh select{padding:9px}
 .ivadd{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:8px}
 .ivadd .btn{padding:14px 6px;font-size:16px}
 .ivwrap{display:grid;grid-template-columns:1fr 320px;gap:12px;align-items:start;margin-top:6px}
