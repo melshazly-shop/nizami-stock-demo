@@ -15,6 +15,7 @@ function open(file){
   try{db.exec("ALTER TABLE attendance ADD COLUMN leave INTEGER NOT NULL DEFAULT 0")}catch(e){}
   try{db.exec("ALTER TABLE transfers ADD COLUMN recv_user TEXT")}catch(e){}
   try{db.exec("ALTER TABLE transfers ADD COLUMN recv_ts TEXT")}catch(e){}
+  try{db.exec("ALTER TABLE products ADD COLUMN code TEXT")}catch(e){}
   db.exec("CREATE TABLE IF NOT EXISTS transfer_lines(id INTEGER PRIMARY KEY AUTOINCREMENT,transfer_id TEXT,variant_id TEXT,qty_sent INT,qty_recv INT)");
   {const mv=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='moves'").get();
    if(mv&&mv.sql&&!mv.sql.includes('emp_out')){db.exec("BEGIN");try{
@@ -59,9 +60,11 @@ function make(file){
     location=location||u.location_id;loc(location);if(!canSee(u,location))err('مش مسموح بالفرع ده');
     if(cuid){const d=one('SELECT id,no FROM sales WHERE cuid=?',cuid);if(d)return{...d,dup:1}}
     if(!items||!items.length)err('الفاتورة فاضية');
-    let sub=0;const lines=[];const cum={};
+    let sub=0;const lines=[];const cum={},edits=[];
     for(const it of items){const v=variant(it.variantId),p=one('SELECT * FROM products WHERE id=?',v.product_id);const qn=+it.qty;if(!qn)continue;
       const price=it.price!=null?+it.price:p.price;
+      if(qn>0){const _pr=api.promoFor(v.id,date||now()),_exp=_pr?_pr.price:p.price;
+        if(Math.abs(price-_exp)>1e-9){if(u.role==='cashier')err('تعديل السعر للمدير أو صاحب المحل بس');edits.push({n:p.name+' '+v.size+(v.color?' / '+v.color:''),from:_exp,to:price})}}
       if(qn>0){cum[v.id]=(cum[v.id]||0)+qn;if(cum[v.id]>stock(location,v.id)&&!off){const here=stock(location,v.id);const oth=here<=0?q('SELECT l.name FROM locations l WHERE l.active=1 AND l.id<>? AND (SELECT COALESCE(SUM(m.qty),0) FROM moves m WHERE m.location_id=l.id AND m.variant_id=?)>0',location,v.id).map(l=>l.name):[];err(here<=0&&oth.length?('الصنف ده مش متاح في «'+loc(location).name+'». موجود في: '+oth.join('، ')+'. غيّر الفرع من فوق'):('الكمية غير متاحة: '+p.name+' '+v.size+' '+v.color))}}
       sub+=price*qn;lines.push({v,p,qn,price,defect:it.defect?1:0})}
     const disc=Math.min(Math.max(+discount||0,0),Math.max(sub,0));
@@ -70,6 +73,7 @@ function make(file){
     if(pay==='credit'&&sub>0){if(!customer)err('اختار العميل');if(!one('SELECT 1 x FROM customers WHERE id=? AND active=1',customer))err('العميل غير موجود')}
     const id=uid(),no=next('inv');
     run('INSERT INTO sales(id,no,cuid,ts,location_id,user_id,total,discount,paid,pay,ref_sale,offline) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',id,no,cuid||null,date||now(),location,u.id,total,disc,pd,pay||'cash',refSale||null,off?1:0);
+    for(const e of edits)log(u,'تعديل سعر',e.n+' | من '+e.from+' إلى '+e.to+' | فاتورة '+no);
     if(pay==='credit'&&sub>0){run("INSERT INTO cust_txn(id,ts,customer_id,kind,amount,ref,note,method,user_id,location_id) VALUES(?,?,?,'sale',?,?,?,?,?,?)",uid(),date||now(),customer,total,id,'فاتورة رقم '+no,'',u.id,location);
       if(pd>1e-9)run("INSERT INTO cust_txn(id,ts,customer_id,kind,amount,ref,note,method,user_id,location_id) VALUES(?,?,?,'payment',?,?,?,?,?,?)",uid(),date||now(),customer,pd,id,'دفعة مع الفاتورة','cash',u.id,location)}
     for(const l of lines){run('INSERT INTO sale_lines(sale_id,variant_id,qty,price,cost,defect) VALUES(?,?,?,?,?,?)',id,l.v.id,l.qn,l.price,l.p.cost,l.defect);
@@ -142,14 +146,14 @@ function make(file){
     {const tdm=new Date(),fd=tdm.getFullYear()+'-'+String(tdm.getMonth()+1).padStart(2,'0')+'-01',td2=new Date(tdm.getFullYear(),tdm.getMonth()+1,0),tds=td2.getFullYear()+'-'+String(td2.getMonth()+1).padStart(2,'0')+'-'+String(td2.getDate()).padStart(2,'0');
      run("INSERT INTO promos(id,name,pct,from_d,to_d,category,active,note) VALUES('pr1','تخفيض الشهر',15,?,?,'بلوزات',1,'')",fd,tds);
      run("INSERT INTO comm(user_id,pct) VALUES('u3',5) ON CONFLICT(user_id) DO UPDATE SET pct=excluded.pct")}
-    const demo=[['بلوزة قطن','بلوزات',90,150,'s1',['S','M','L'],['أبيض','أسود']],['فستان سهرة','فساتين',400,790,'s2',['M','L'],['أحمر','أزرق']],['بنطلون جينز','بناطيل',200,390,'s1',['38','40','42'],['أزرق']]];
-    let bc=100000;for(const [n,c,cost,price,sup,sz,cl] of demo){const pid=uid();run('INSERT INTO products(id,name,category,cost,price,supplier_id) VALUES(?,?,?,?,?,?)',pid,n,c,cost,price,sup);
+    const demo=[['بلوزة قطن','بلوزات',90,150,'s1',['S','M','L'],['أبيض','أسود'],'BLZ/11/101'],['فستان سهرة','فساتين',400,790,'s2',['M','L'],['أحمر','أزرق'],'FSD/22/202'],['بنطلون جينز','بناطيل',200,390,'s1',['38','40','42'],['أزرق'],'JNZ/33/303']];
+    let bc=100000;for(const [n,c,cost,price,sup,sz,cl,code] of demo){const pid=uid();run('INSERT INTO products(id,name,code,category,cost,price,supplier_id) VALUES(?,?,?,?,?,?,?)',pid,n,code,c,cost,price,sup);
       for(const s of sz)for(const k of cl){const vid=uid();run('INSERT INTO variants(id,product_id,size,color,barcode,min_qty) VALUES(?,?,?,?,?,2)',vid,pid,s,k,String(++bc));
         move({loc:'w0',v:vid,qty:20,kind:'opening',supplier:sup,cost});move({loc:'b1',v:vid,qty:(bc*7)%9,kind:'opening',cost});move({loc:'b2',v:vid,qty:(bc*5)%7+1,kind:'opening',cost})}}});
-  api.saveItem=(u,{id,name,category,price,cost,supplier_id,variants})=>tx(()=>{need(u,'manager');name=String(name||'').trim();if(!name)err('اكتب اسم الصنف');price=+price;if(!(price>=0))err('السعر غلط');
+  api.saveItem=(u,{id,name,code,category,price,cost,supplier_id,variants})=>tx(()=>{need(u,'manager');name=String(name||'').trim();code=String(code||'').trim();if(!name)err('اكتب اسم الصنف');price=+price;if(!(price>=0))err('السعر غلط');
     if(!variants||!variants.length)err('ضيف مقاس واحد على الأقل');const sup=supplier_id||null;let pid=id;
-    if(pid){if(!one('SELECT 1 x FROM products WHERE id=?',pid))err('الصنف غير موجود');run('UPDATE products SET name=?,category=?,price=?,cost=?,supplier_id=? WHERE id=?',name,category||'',price,+cost||0,sup,pid)}
-    else{pid=uid();run('INSERT INTO products(id,name,category,price,cost,supplier_id) VALUES(?,?,?,?,?,?)',pid,name,category||'',price,+cost||0,sup)}
+    if(pid){if(!one('SELECT 1 x FROM products WHERE id=?',pid))err('الصنف غير موجود');run('UPDATE products SET name=?,code=?,category=?,price=?,cost=?,supplier_id=? WHERE id=?',name,code,category||'',price,+cost||0,sup,pid)}
+    else{pid=uid();run('INSERT INTO products(id,name,code,category,price,cost,supplier_id) VALUES(?,?,?,?,?,?,?)',pid,name,code,category||'',price,+cost||0,sup)}
     const maxBc=()=>one("SELECT COALESCE(MAX(CAST(barcode AS INTEGER)),100000) m FROM variants WHERE barcode GLOB '[0-9]*'").m;
     for(const v of variants){let bc=String(v.barcode||'').trim();const mq=Number.isFinite(+v.min_qty)&&v.min_qty!==''?+v.min_qty:2;
       if(v.id){const o=one('SELECT * FROM variants WHERE id=? AND product_id=?',v.id,pid);if(!o)err('مقاس غلط');if(!bc)bc=o.barcode;
@@ -158,6 +162,8 @@ function make(file){
       else{if(!bc)bc=String(maxBc()+1);if(one('SELECT 1 x FROM variants WHERE barcode=?',bc))err('الباركود '+bc+' مستخدم قبل كده');
         run('INSERT INTO variants(id,product_id,size,color,barcode,min_qty) VALUES(?,?,?,?,?,?)',uid(),pid,v.size||'',v.color||'',bc,mq)}}
     log(u,'saveItem',pid+' '+name);return {id:pid}});
+  api.priceEdits=(u)=>{need(u,'manager');return q("SELECT a.ts,a.detail,COALESCE(us.name,'—') usr FROM audit a LEFT JOIN users us ON us.id=a.user_id WHERE a.action='تعديل سعر' ORDER BY a.ts DESC LIMIT 50")};
+  api.nextInvNo=()=>((one("SELECT n FROM seq WHERE k='inv'")||{}).n||0)+1;
   api.stocktake=(u,{location,counts,zeroOthers,preview})=>tx(()=>{need(u,'manager');loc(location);const seen={};for(const c of counts||[])seen[c.variantId]=(seen[c.variantId]||0)+(+c.counted||0);
     const ids=zeroOthers?q('SELECT id FROM variants').map(r=>r.id):Object.keys(seen);const diffs=[];
     for(const id of ids){const v=variant(id);const cur=stock(location,id),cn=seen[id]||0;if(cn!==cur)diffs.push({variantId:id,system:cur,counted:cn,diff:cn-cur})}
@@ -169,8 +175,8 @@ function make(file){
     const maxBc=()=>one("SELECT COALESCE(MAX(CAST(barcode AS INTEGER)),100000) m FROM variants WHERE barcode GLOB '[0-9]*'").m;
     for(const [i,r] of rows.entries()){const name=String(r.name||'').trim();if(!name)err('سطر '+(i+2)+': الاسم فاضي');const price=+r.price;if(!(price>=0))err('سطر '+(i+2)+': السعر غلط');
       let p=one('SELECT * FROM products WHERE name=?',name);let sup=null;if(r.supplier){const s=one('SELECT id FROM suppliers WHERE name=?',String(r.supplier).trim());sup=s?s.id:null}
-      if(!p){const pid=uid();run('INSERT INTO products(id,name,category,price,cost,supplier_id) VALUES(?,?,?,?,?,?)',pid,name,r.category||'',price,+r.cost||0,sup);p={id:pid};np++}
-      else run('UPDATE products SET price=?,category=COALESCE(NULLIF(?,\'\'),category),cost=CASE WHEN ?>0 THEN ? ELSE cost END,supplier_id=COALESCE(?,supplier_id) WHERE id=?',price,r.category||'',+r.cost||0,+r.cost||0,sup,p.id);
+      if(!p){const pid=uid();run('INSERT INTO products(id,name,code,category,price,cost,supplier_id) VALUES(?,?,?,?,?,?,?)',pid,name,String(r.code||'').trim(),r.category||'',price,+r.cost||0,sup);p={id:pid};np++}
+      else run('UPDATE products SET price=?,code=COALESCE(NULLIF(?,\'\'),code),category=COALESCE(NULLIF(?,\'\'),category),cost=CASE WHEN ?>0 THEN ? ELSE cost END,supplier_id=COALESCE(?,supplier_id) WHERE id=?',price,String(r.code||'').trim(),r.category||'',+r.cost||0,+r.cost||0,sup,p.id);
       const size=String(r.size||'').trim(),color=String(r.color||'').trim();let bc=String(r.barcode||'').trim();
       let v=bc?one('SELECT * FROM variants WHERE barcode=?',bc):one('SELECT * FROM variants WHERE product_id=? AND size=? AND color=?',p.id,size,color);
       const mq=Number.isFinite(+r.min_qty)&&r.min_qty!==''&&r.min_qty!=null?+r.min_qty:2;let vid;
