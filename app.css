@@ -61,13 +61,16 @@ table{width:100%;border-collapse:collapse;border:1.5px solid #b9b2a4}th,td{paddi
 .ivtot .tr{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed #ddd6c6}
 .ivtot .tr:last-child{border-bottom:0}
 .ivtot .tr>label{font-size:15px;flex:none}
-.ivtot .tr>b{font-size:17px}
-.ivtot .tr>input,.ivtot .tr>select{width:130px;padding:8px;text-align:center}
+.ivtot .amt{display:inline-flex;align-items:center;gap:6px}
+.ivtot .amt>b{font-size:17px}
+.ivtot .amt>input{width:130px;padding:8px;text-align:center}
+.ivtot .amt>i.u{font-style:normal;font-size:13px;font-weight:700;color:var(--mute);white-space:nowrap}
+.ivtot .tr>select{width:130px;padding:8px;text-align:center}
 .ivtot .pct{display:flex;align-items:center;gap:4px}
 .ivtot .pct input{width:96px;padding:8px;text-align:center}
 .ivtot .pct i{font-style:normal;font-weight:700;color:var(--mute)}
 .ivtot .big{background:#f7ecd5;border-radius:9px;padding:9px 10px;margin:6px -4px;border-bottom:0}
-.ivtot .big>b{font-size:21px;color:var(--pri)}.ivtot .netlast{margin-top:10px;border-top:2px solid #dcc79c;padding-top:9px}.ivtot .netlast>b{font-size:24px}
+.ivtot .big>.amt>b{font-size:21px;color:var(--pri)}.ivtot .big>.amt>i.u{font-size:14px}.ivtot .netlast{margin-top:10px;border-top:2px solid #dcc79c;padding-top:9px}.ivtot .netlast>.amt>b{font-size:24px}
 .ivt td{vertical-align:middle;padding:8px 6px}
 .ivt th{padding:8px 6px}
 .ivt th{white-space:nowrap}
