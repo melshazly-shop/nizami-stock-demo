@@ -5,7 +5,7 @@ const PUBLIC=fs.existsSync(path.join(__dirname,'PUBLIC_DEMO'));
 const PORT=process.env.PORT||3100,DIR=process.env.DATA_DIR||path.join(__dirname,PUBLIC?'data-public':'data'),FILE=path.join(DIR,'nizami.db');
 fs.mkdirSync(DIR,{recursive:true});
 const {make,UErr}=require('./core.js');
-const C=make(FILE);if(C.fresh||!C.one('SELECT 1 x FROM locations LIMIT 1'))C.seedDemo();
+const C=make(FILE);if(C.fresh||!C.one('SELECT 1 x FROM locations LIMIT 1')){C.seedDemo();if(PUBLIC){try{require('./public-seed.js')(C);console.log('public demo seeded with synthetic activity')}catch(e){console.log('public seed failed:',e.message)}}}
 const LIC=require('./lic.js');LIC.init(DIR,!C.fresh);
 const PUB=fs.existsSync(path.join(__dirname,'public'))?path.join(__dirname,'public'):__dirname;
 const MIME={'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.css':'text/css','.svg':'image/svg+xml','.ttf':'font/ttf','.png':'image/png'};
