@@ -327,8 +327,7 @@ function make(file){
       const worked=(r.in_time&&r.out_time)?Math.max(0,mins(r.out_time)-mins(r.in_time)):0;
       return{id:x.id,name:x.name,job:x.job||'',loc:x.location_id,state,in:r.in_time||'',out:r.out_time||'',shift:sh.s+'-'+sh.e2,late,worked}});
     return{date:d,rows,counts:{in:rows.filter(x=>x.state==='in').length,out:rows.filter(x=>x.state==='out').length,leave:rows.filter(x=>x.state==='leave').length,none:rows.filter(x=>x.state==='none').length}}};
-  api.monthSheet=(u,{emp,month,today})=>{if(!/^\d{4}-\d{2}$/.test(month||''))err('الشهر غلط');
-    const e=emp?one('SELECT * FROM employees WHERE id=?',emp):empOfUser(u);canSeeEmp(u,e);
+  function monthCalc(e,month,today){
     const [Y,M]=month.split('-').map(Number),dim=new Date(Y,M,0).getDate();
     const td=todayOf(today);
     const locRow=e.location_id?one('SELECT off_day FROM locations WHERE id=?',e.location_id):null;
@@ -336,7 +335,7 @@ function make(file){
     const sh=shiftOf(e);
     const recs=q('SELECT * FROM attendance WHERE emp_id=? AND date LIKE ?',e.id,month+'-%');const map={};for(const r of recs)map[r.date]=r;
     const WD=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'];
-    const rows=[];let tMin=0,tLate=0,tEarly=0,tLeave=0,tAbsent=0,tRest=0,days=0;
+    const rows=[];let tMin=0,tLate=0,tEarly=0,tLeave=0,tAbsent=0,tRest=0,days=0,wd=0;
     for(let d=1;d<=dim;d++){const dt=new Date(Y,M-1,d);const ds=month+'-'+String(d).padStart(2,'0');const r=map[ds];
       const row={date:ds,day:WD[dt.getDay()],in:'',out:'',hours:'',late:0,early:0,leave:0,note:'',absent:0,rest:0,status:''};
       if(r&&r.leave){row.leave=1;row.note=r.note||'';row.status='leave';tLeave++}
@@ -347,15 +346,34 @@ function make(file){
       else if(dt.getDay()===off){row.rest=1;row.status='rest';tRest++}
       else if(ds<td){row.absent=1;row.status='absent';tAbsent++}
       else {row.status=ds===td?'pending':'future'}
+      if(dt.getDay()!==off&&ds<=td&&(!e.hire_date||ds>=e.hire_date))wd++;
       rows.push(row)}
+    return{off,sh,rows,totals:{days,minutes:tMin,hours:rnd2(tMin/60),late:tLate,early:tEarly,leave:tLeave,absent:tAbsent,rest:tRest,offDay:off,workdays:wd}};
+  }
+  // one calculation for both screens: الصافي = الأساسي + المكافئات − الخصومات − السلف − المسحوبات
+  function payOf(e,month){
     const adj=q('SELECT * FROM pay_items WHERE emp_id=? AND month=? AND kind IN(?,?) ORDER BY COALESCE(date,ts),ts',e.id,month,'bonus','penalty');
-    const bonus=rnd2(adj.filter(x=>x.kind==='bonus').reduce((a,x)=>a+ +x.amount,0));
-    const deduct=rnd2(adj.filter(x=>x.kind==='penalty').reduce((a,x)=>a+ +x.amount,0));
+    const sum=k=>rnd2(+((one('SELECT COALESCE(SUM(amount),0) s FROM pay_items WHERE emp_id=? AND month=? AND kind=?',e.id,month,k)||{s:0}).s));
+    const bonus=sum('bonus'),deduct=sum('penalty'),advance=sum('advance'),withdrawal=sum('withdrawal');
     const base=(e.base==null||e.base==='')?null:rnd2(e.base);
-    const net=rnd2((base||0)+bonus-deduct);
-    return{emp:{id:e.id,name:e.name,job:e.job||'',loc:e.location_id,base,shift:sh},offDay:off,
-      month,rows,adj:adj.map(x=>({id:x.id,kind:x.kind,date:x.date||String(x.ts||'').slice(0,10),amount:money(x.amount),reason:x.note||''})),
-      totals:{days,minutes:tMin,hours:rnd2(tMin/60),late:tLate,early:tEarly,leave:tLeave,absent:tAbsent,rest:tRest,offDay:off,bonus,deduct,base,net},
+    const net=rnd2((base||0)+bonus-deduct-advance-withdrawal);
+    const lr=+(one("SELECT v FROM settings WHERE k='late_rate'")||{v:0}).v,ar=+(one("SELECT v FROM settings WHERE k='absent_rate'")||{v:0}).v;
+    return{adj,base,bonus,deduct,advance,withdrawal,net,lr,ar};
+  }
+  function suggestOf(e,month,totals,p){
+    const amount=rnd2(totals.late*p.lr+totals.absent*p.ar);
+    const reason='خصم تأخير '+totals.late+' دقيقة وغياب '+totals.absent+' يوم';
+    if(!(amount>0))return{amount:0,done:0,reason};
+    const done=!!one('SELECT 1 x FROM pay_items WHERE emp_id=? AND month=? AND kind=? AND note=?',e.id,month,'penalty',reason);
+    return{amount:done?0:amount,done:done?1:0,reason};
+  }
+  api.monthSheet=(u,{emp,month,today})=>{if(!/^\d{4}-\d{2}$/.test(month||''))err('الشهر غلط');
+    const e=emp?one('SELECT * FROM employees WHERE id=?',emp):empOfUser(u);canSeeEmp(u,e);
+    const mc=monthCalc(e,month,today),p=payOf(e,month),sg=suggestOf(e,month,mc.totals,p);
+    const t=Object.assign({},mc.totals,{bonus:p.bonus,deduct:p.deduct,advance:p.advance,withdrawal:p.withdrawal,base:p.base,net:p.net,suggest:sg.amount,suggestDone:sg.done,propReason:sg.reason,lr:p.lr,ar:p.ar});
+    return{emp:{id:e.id,name:e.name,job:e.job||'',loc:e.location_id,base:p.base,shift:mc.sh},offDay:mc.off,
+      month,rows:mc.rows,adj:p.adj.map(x=>({id:x.id,kind:x.kind,date:x.date||String(x.ts||'').slice(0,10),amount:money(x.amount),reason:x.note||''})),
+      totals:t,
       log:q('SELECT ts,action,detail,by_user FROM emp_log WHERE emp_id=? AND substr(COALESCE(NULLIF(date,\'\'),ts),1,7)=? ORDER BY id DESC LIMIT 80',e.id,month)}};
   api.addAdj=(u,{emp,date,kind,amount,reason})=>tx(()=>{need(u,'manager');const e=one('SELECT * FROM employees WHERE id=?',emp);canSeeEmp(u,e);
     if(!['bonus','penalty'].includes(kind))err('النوع غلط');const a=rnd2(amount);if(!(a>0))err('المبلغ غلط');
@@ -384,16 +402,11 @@ function make(file){
     if(kind==='withdrawal'&&variantId){const qn=+qty;if(!(qn>0))err('الكمية غلط');const e2=one('SELECT * FROM employees WHERE id=?',emp);const l2=e2.location_id||'b1';if(qn>stock(l2,variantId))err('الرصيد مش كفاية');move({loc:l2,v:variantId,qty:-qn,kind:'emp_out',user:u.id,reason:'سحب موظف '+e2.name});}
     run('INSERT INTO pay_items(id,emp_id,month,kind,amount,note,ts,user_id) VALUES(?,?,?,?,?,?,?,?)',uid(),emp,month,kind,a,note||'',now(),u.id);log(u,'بند مرتب',kind+' '+a);return{ok:1}});
   api.payItems=(u,{emp,month})=>{need(u,'owner');return q('SELECT id,kind,amount,note,ts FROM pay_items WHERE emp_id=? AND month=? ORDER BY ts DESC',emp,month)};
-  api.payroll=(u,{month,today})=>{need(u,'owner');if(!/^\d{4}-\d{2}$/.test(month))err('الشهر غلط');const [Y,M]=month.split('-').map(Number),dim=new Date(Y,M,0).getDate();
-    const td=today&&today.slice(0,7)===month?+today.slice(8,10):(today&&today.slice(0,7)<month?0:dim);const off=+(one("SELECT v FROM settings WHERE k='off_day'")||{v:5}).v;const start=(one("SELECT v FROM settings WHERE k='shift_start'")||{v:'10:00'}).v;
-    return q('SELECT * FROM employees ORDER BY active DESC,name').map(e=>{const pad=d=>month+'-'+String(d).padStart(2,'0');
-      let wd=0;for(let d=1;d<=td;d++){const dt=new Date(Y,M-1,d);if(dt.getDay()===off)continue;if(e.hire_date&&pad(d)<e.hire_date)continue;wd++}
-      const st=hhmm(e.shift_start)||start;
-      const at=q('SELECT * FROM attendance WHERE emp_id=? AND date LIKE ?',e.id,month+'-%');const present=at.length;const late=at.filter(a=>!a.leave&&a.in_time&&a.in_time>st).length;const leave=at.filter(a=>a.leave).length;
-      const absent=Math.max(0,wd-present),daily=e.salary/30,ded=Math.round(absent*daily*100)/100;
-      const it=q('SELECT kind,SUM(amount) s FROM pay_items WHERE emp_id=? AND month=? GROUP BY kind',e.id,month);const g=k=>(it.find(x=>x.kind===k)||{s:0}).s;
-      const net=Math.round((e.salary-ded-g('advance')-g('penalty')-g('withdrawal')+g('bonus'))*100)/100;
-      return{id:e.id,name:e.name,code:e.code,job:e.job,location_id:e.location_id,active:e.active,salary:e.salary,workdays:wd,present,late,leave,absent,absent_deduction:ded,advance:g('advance'),penalty:g('penalty'),withdrawal:g('withdrawal'),bonus:g('bonus'),net}})};
+  api.payroll=(u,{month,today})=>{need(u,'owner');if(!/^\d{4}-\d{2}$/.test(month))err('الشهر غلط');
+    return q('SELECT * FROM employees ORDER BY active DESC,name').map(e=>{const mc=monthCalc(e,month,today),p=payOf(e,month),sg=suggestOf(e,month,mc.totals,p);
+      return{id:e.id,name:e.name,code:e.code,job:e.job,location_id:e.location_id,active:e.active,salary:e.salary,base:p.base,
+        workdays:mc.totals.workdays,present:mc.totals.days,late:mc.totals.late,leave:mc.totals.leave,absent:mc.totals.absent,
+        advance:p.advance,penalty:p.deduct,withdrawal:p.withdrawal,bonus:p.bonus,suggest:sg.amount,suggestDone:sg.done,propReason:sg.reason,net:p.net}})};
   // ---------- customers (آجل) ----------
   api.listCustomers=(u)=>q('SELECT id,name,phone,note,active FROM customers ORDER BY active DESC,name');
   api.saveCustomer=(u,{id,name,phone,note,active})=>tx(()=>{name=String(name||'').trim();if(!name)err('اكتب اسم العميل');phone=String(phone||'').trim();
