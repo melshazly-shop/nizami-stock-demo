@@ -174,10 +174,10 @@ VIEWS.pos=m=>{if(!S.cart){try{S.cart=JSON.parse(sessionStorage.nzcart||'[]').fil
 function receipt(s){try{sessionStorage.removeItem('nzcart')}catch(e){}
   const sub=s.items.reduce((a,x)=>a+x.price*x.qty,0);
   const rows=s.items.map((i,k)=>{const v=V[i.id],p=P[v.productId];return '<tr><td class="num">'+(k+1)+'</td><td class="nm">'+esc(vname(i.id))+'</td><td class="num">'+Math.abs(i.qty)+'</td><td class="num">'+fmt(i.price)+'</td><td class="num">'+fmt(i.price*i.qty)+'</td></tr>'
-    +'<tr class="meta"><td></td><td colspan="4">كود '+esc(p.code||'—')+' · باركود '+esc(v.barcode||'—')+' · وحدة '+esc(p.unit||'—')+'</td></tr>'}).join('');
+    +'<tr class="meta"><td></td><td colspan="4">كود <span dir="ltr" style="unicode-bidi:isolate;display:inline-block">'+esc(p.code||'—')+'</span> · باركود <span dir="ltr" style="unicode-bidi:isolate;display:inline-block">'+esc(v.barcode||'—')+'</span> · وحدة '+esc(p.unit||'—')+'</td></tr>'}).join('');
   modal('<div class="rc" id="rcp"><h3>'+esc(D.settings.shop||'')+'</h3><div style="text-align:center">'+esc(lname(s.loc))+'</div><div class="l"><span>رقم الفاتورة</span><span class="num">'+esc(s.no)+'</span></div>'+(s.off?'<div style="border:1px dashed #000;padding:3px;margin:4px 0;text-align:center">فاتورة أوفلاين، هتترفع لما النت يرجع</div>':'')+'<div class="l"><span>التاريخ والوقت</span><span class="num">'+dd(s.ts)+' · '+tt(s.ts)+'</span></div><div class="l"><span>اسم العميل</span><span>'+esc(s.custName||'عميل نقدي')+'</span></div><div class="l"><span>اسم البائع</span><span>'+esc(s.user)+'</span></div><hr><table class="rct"><colgroup><col style="width:8%"><col style="width:47%"><col style="width:12%"><col style="width:16%"><col style="width:17%"></colgroup><tr><th>رقم</th><th>اسم الصنف</th><th>العدد</th><th>السعر</th><th>الإجمالي</th></tr>'+rows+'</table><hr>'
    +'<div class="l"><span>الخصم</span><span>'+fmt(s.disc||0)+' ج.م</span></div>'
-   +'<div class="l"><span>إجمالي النسبة</span><span class="num">'+(sub>0?(Math.round((s.disc||0)/sub*10000)/100):0)+'%</span></div>'
+   +((s.disc||0)>0?'<div class="l"><span>إجمالي النسبة</span><span class="num">'+(sub>0?(Math.round((s.disc||0)/sub*10000)/100):0)+'%</span></div>':'')
    +'<div class="l"><span>قيمة الفاتورة</span><span>'+fmt(sub)+' ج.م</span></div>'
    +'<div class="l"><span>طريقة الدفع</span><span>'+((PAYS.find(p=>p[0]===s.pay)||[])[1]||'')+'</span></div>'
    +'<div class="l"><span>المدفوع</span><span>'+fmt(s.paid)+' ج.م</span></div>'
@@ -190,7 +190,7 @@ function receipt(s){try{sessionStorage.removeItem('nzcart')}catch(e){}
     w.document.write('<!doctype html><html dir="rtl"><head><meta charset="utf-8">'+css+'</head><body>'+$('#rcp').outerHTML+'<script>setTimeout(()=>print(),200)<\/script></body></html>');w.document.close()}}
 function printA5(s){const w=window.open('','_blank','width=900,height=700');if(!w){toast('اسمح بالنوافذ المنبثقة',1);return}
   const sub=s.items.reduce((a,x)=>a+x.price*x.qty,0);
-  const rows=s.items.map((i,k)=>{const v=V[i.id],p=P[v.productId];return '<tr><td class="num">'+(k+1)+'</td><td class="nm">'+esc(vname(i.id))+'</td><td class="num">'+esc(p.code||'—')+'</td><td class="num">'+esc(v.barcode||'—')+'</td><td>'+esc(p.unit||'—')+'</td><td class="num">'+Math.abs(i.qty)+'</td><td class="num">'+fmt(i.price)+'</td><td class="num">'+fmt(i.price*i.qty)+'</td></tr>'}).join('');
+  const rows=s.items.map((i,k)=>{const v=V[i.id],p=P[v.productId];return '<tr><td class="num">'+(k+1)+'</td><td class="nm">'+esc(vname(i.id))+'</td><td class="num"><span dir="ltr" style="unicode-bidi:isolate;display:inline-block">'+esc(p.code||'—')+'</span></td><td class="num"><span dir="ltr" style="unicode-bidi:isolate;display:inline-block">'+esc(v.barcode||'—')+'</span></td><td>'+esc(p.unit||'—')+'</td><td class="num">'+Math.abs(i.qty)+'</td><td class="num">'+fmt(i.price)+'</td><td class="num">'+fmt(i.price*i.qty)+'</td></tr>'}).join('');
   const sum='<div><span>قيمة الفاتورة</span><b>'+fmt(sub)+' ج.م</b></div>'
    +'<div><span>الخصم</span><b>'+fmt(s.disc||0)+' ج.م</b></div>'
    +'<div><span>طريقة الدفع</span><b>'+((PAYS.find(p=>p[0]===s.pay)||[])[1]||'')+'</b></div>'
