@@ -16,6 +16,21 @@ function open(file){
   try{db.exec("ALTER TABLE transfers ADD COLUMN recv_user TEXT")}catch(e){}
   try{db.exec("ALTER TABLE transfers ADD COLUMN recv_ts TEXT")}catch(e){}
   try{db.exec("ALTER TABLE products ADD COLUMN code TEXT")}catch(e){}
+  try{db.exec("ALTER TABLE products ADD COLUMN unit TEXT")}catch(e){}
+  // nz-48: صنف واحد لكل كود — دمج نسخ المقاس/اللون في نسخة واحدة مع الحفاظ على كل الحركات والأرقام
+  try{
+    const vtabs=db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name).filter(n=>{try{return db.prepare("PRAGMA table_info("+n+")").all().some(c=>c.name==='variant_id')}catch(e){return false}});
+    const multi=db.prepare("SELECT product_id FROM variants GROUP BY product_id HAVING COUNT(*)>1").all();
+    if(multi.length){
+      db.exec("BEGIN");
+      db.exec("CREATE TEMP TABLE vmap AS SELECT id old_id,(SELECT MIN(v2.id) FROM variants v2 WHERE v2.product_id=v.product_id) new_id FROM variants v");
+      for(const t of vtabs)db.exec("UPDATE "+t+" SET variant_id=(SELECT new_id FROM vmap WHERE old_id=variant_id) WHERE variant_id IN (SELECT old_id FROM vmap WHERE old_id<>new_id)");
+      db.exec("UPDATE variants SET min_qty=COALESCE((SELECT SUM(v3.min_qty) FROM variants v3 WHERE v3.product_id=variants.product_id),2) WHERE id IN (SELECT MIN(id) FROM variants GROUP BY product_id)");
+      db.exec("UPDATE variants SET size='',color='' WHERE id IN (SELECT MIN(id) FROM variants GROUP BY product_id)");
+      db.exec("DELETE FROM variants WHERE id NOT IN (SELECT MIN(id) FROM variants GROUP BY product_id)");
+      db.exec("DROP TABLE vmap");db.exec("COMMIT")
+    }
+  }catch(e){try{db.exec("ROLLBACK")}catch(x){}}
   try{db.exec("ALTER TABLE employees ADD COLUMN shift_start TEXT")}catch(e){}
   try{db.exec("ALTER TABLE employees ADD COLUMN shift_end TEXT")}catch(e){}
   try{db.exec("ALTER TABLE employees ADD COLUMN base REAL")}catch(e){}
@@ -123,7 +138,7 @@ function make(file){
       move({loc:from,v:it.variantId,qty:-qn,kind:'transfer_out',doc_type:'transfer',doc_id:id,user:u.id});run('INSERT INTO transfer_lines(transfer_id,variant_id,qty_sent,qty_recv) VALUES(?,?,?,NULL)',id,it.variantId,qn)}
     enq('transfer',id,from,{id,no,ts:now(),from,to,user:u.id,items:items.map(x=>({variantId:x.variantId,qty:+x.qty}))},u.id);
     log(u,'تحويل (في الطريق)','إذن '+no);return{id,no}});
-  const tLines=id=>q('SELECT l.variant_id vid,l.qty_sent sent,l.qty_recv recv,p.name,v.size,v.color FROM transfer_lines l JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id WHERE l.transfer_id=? ORDER BY l.id',id);
+  const tLines=id=>q('SELECT l.variant_id vid,l.qty_sent sent,l.qty_recv recv,p.name,p.unit FROM transfer_lines l JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id WHERE l.transfer_id=? ORDER BY l.id',id);
   api.incoming=(u)=>{need(u,'manager');const own=u.role==='owner'||!u.location_id;
     const rows=q("SELECT t.id,t.no,t.ts,t.from_loc,t.to_loc,t.user_id,us.name sender FROM transfers t LEFT JOIN users us ON us.id=t.user_id WHERE t.status='transit' ORDER BY t.ts DESC");
     return rows.filter(t=>own||t.to_loc===u.location_id||t.from_loc===u.location_id).map(t=>({...t,lines:tLines(t.id),canRecv:u.role!=='cashier'&&u.id!==t.user_id&&(own||u.location_id===t.to_loc)}))};
@@ -140,7 +155,7 @@ function make(file){
     enq('transfer_recv',id,t.to_loc,{id,no:t.no,ts:now(),from:t.from_loc,to:t.to_loc,user:u.id,lines:(lines||[]).map(l=>({variantId:l.vid||l.variantId,qty:+l.qty}))},u.id);
     log(u,'استلام تحويل','إذن '+t.no);return{ok:1}});
   api.transferDiffs=(u,{from,to}={})=>{need(u,'owner');
-    return q("SELECT t.no,t.ts,t.recv_ts,t.from_loc,t.to_loc,us.name sender,ru.name receiver,p.name,v.size,v.color,l.qty_sent sent,l.qty_recv recv FROM transfer_lines l JOIN transfers t ON t.id=l.transfer_id JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id LEFT JOIN users us ON us.id=t.user_id LEFT JOIN users ru ON ru.id=t.recv_user WHERE t.status='done' AND l.qty_recv IS NOT NULL AND l.qty_recv<>l.qty_sent AND t.ts>=? AND t.ts<? ORDER BY t.ts DESC LIMIT 300",from||'0',to||'9')};
+    return q("SELECT t.no,t.ts,t.recv_ts,t.from_loc,t.to_loc,us.name sender,ru.name receiver,p.name,p.unit,l.qty_sent sent,l.qty_recv recv FROM transfer_lines l JOIN transfers t ON t.id=l.transfer_id JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id LEFT JOIN users us ON us.id=t.user_id LEFT JOIN users ru ON ru.id=t.recv_user WHERE t.status='done' AND l.qty_recv IS NOT NULL AND l.qty_recv<>l.qty_sent AND t.ts>=? AND t.ts<? ORDER BY t.ts DESC LIMIT 300",from||'0',to||'9')};
 
   api.writeoff=(u,{location,variantId,qty,reason})=>tx(()=>{need(u,'manager');loc(location);const qn=+qty;if(!(qn>0))err('الكمية غلط');if(!reason)err('اكتب السبب');if(qn>stock(location,variantId))err('الرصيد مش كفاية');
     move({loc:location,v:variantId,qty:-qn,kind:'writeoff',user:u.id,reason});log(u,'هالك',reason);return{ok:1}});
@@ -154,15 +169,15 @@ function make(file){
 
   // Shortage view: for a location, every variant at or below its minimum, with other locations' balances
   api.shortages=(location)=>{const locs=q('SELECT id,name,type FROM locations WHERE active=1');
-    const rows=q(`SELECT v.id vid,v.size,v.color,v.barcode,v.min_qty,p.name,p.supplier_id,COALESCE((SELECT SUM(qty) FROM moves m WHERE m.variant_id=v.id AND m.location_id=?),0) bal FROM variants v JOIN products p ON p.id=v.product_id WHERE EXISTS(SELECT 1 FROM moves m2 WHERE m2.variant_id=v.id AND m2.location_id=?)`,location,location);
+    const rows=q(`SELECT v.id vid,v.barcode,v.min_qty,p.name,p.unit,p.supplier_id,COALESCE((SELECT SUM(qty) FROM moves m WHERE m.variant_id=v.id AND m.location_id=?),0) bal FROM variants v JOIN products p ON p.id=v.product_id WHERE EXISTS(SELECT 1 FROM moves m2 WHERE m2.variant_id=v.id AND m2.location_id=?)`,location,location);
     return rows.filter(r=>r.bal<=r.min_qty).map(r=>{const others=locs.filter(l=>l.id!==location).map(l=>({id:l.id,name:l.name,type:l.type,qty:stock(l.id,r.vid)})).filter(o=>o.qty>0);
       return{...r,need:Math.max(0,r.min_qty+1-r.bal),others}}).sort((a,b)=>a.bal-b.bal)};
 
   // Inventory: per variant and location: received total, operation count, current balance
-  api.inventory=(location)=>q(`SELECT v.id vid,p.name,v.size,v.color,v.barcode,
+  api.inventory=(location)=>q(`SELECT v.id vid,p.name,p.unit,v.barcode,
     COALESCE(SUM(CASE WHEN m.kind IN('receipt','opening','transfer_in') THEN m.qty END),0) received,
     COUNT(m.id) ops, COALESCE(SUM(m.qty),0) bal, v.min_qty
-    FROM variants v JOIN products p ON p.id=v.product_id LEFT JOIN moves m ON m.variant_id=v.id AND m.location_id=? GROUP BY v.id ORDER BY p.name,v.size`,location);
+    FROM variants v JOIN products p ON p.id=v.product_id LEFT JOIN moves m ON m.variant_id=v.id AND m.location_id=? GROUP BY v.id ORDER BY p.name`,location);
 
   api.defectsBySupplier=()=>q(`SELECT COALESCE(s.name,'بدون مورد') supplier,COUNT(*) moves,SUM(m.qty) qty,SUM(m.qty*COALESCE(m.cost,0)) value FROM moves m LEFT JOIN suppliers s ON s.id=m.supplier_id WHERE m.kind='defect_in' GROUP BY m.supplier_id`);
 
@@ -200,21 +215,19 @@ function make(file){
     {const tdm=new Date(),fd=tdm.getFullYear()+'-'+String(tdm.getMonth()+1).padStart(2,'0')+'-01',td2=new Date(tdm.getFullYear(),tdm.getMonth()+1,0),tds=td2.getFullYear()+'-'+String(td2.getMonth()+1).padStart(2,'0')+'-'+String(td2.getDate()).padStart(2,'0');
      run("INSERT INTO promos(id,name,pct,from_d,to_d,category,active,note) VALUES('pr1','تخفيض الشهر',15,?,?,'بلوزات',1,'')",fd,tds);
      run("INSERT INTO comm(user_id,pct) VALUES('u3',5) ON CONFLICT(user_id) DO UPDATE SET pct=excluded.pct")}
-    const demo=[['بلوزة قطن','بلوزات',90,150,'s1',['S','M','L'],['أبيض','أسود'],'BLZ/11/101'],['فستان سهرة','فساتين',400,790,'s2',['M','L'],['أحمر','أزرق'],'FSD/22/202'],['بنطلون جينز','بناطيل',200,390,'s1',['38','40','42'],['أزرق'],'JNZ/33/303']];
-    let bc=100000;for(const [n,c,cost,price,sup,sz,cl,code] of demo){const pid=uid();run('INSERT INTO products(id,name,code,category,cost,price,supplier_id) VALUES(?,?,?,?,?,?,?)',pid,n,code,c,cost,price,sup);
-      for(const s of sz)for(const k of cl){const vid=uid();run('INSERT INTO variants(id,product_id,size,color,barcode,min_qty) VALUES(?,?,?,?,?,2)',vid,pid,s,k,String(++bc));
-        move({loc:'w0',v:vid,qty:20,kind:'opening',supplier:sup,cost});move({loc:'b1',v:vid,qty:(bc*7)%9,kind:'opening',cost});move({loc:'b2',v:vid,qty:(bc*5)%7+1,kind:'opening',cost})}}});
-  api.saveItem=(u,{id,name,code,category,price,cost,supplier_id,variants})=>tx(()=>{need(u,'manager');name=String(name||'').trim();code=String(code||'').trim();if(!name)err('اكتب اسم الصنف');price=+price;if(!(price>=0))err('السعر غلط');
-    if(!variants||!variants.length)err('ضيف مقاس واحد على الأقل');const sup=supplier_id||null;let pid=id;
-    if(pid){if(!one('SELECT 1 x FROM products WHERE id=?',pid))err('الصنف غير موجود');run('UPDATE products SET name=?,code=?,category=?,price=?,cost=?,supplier_id=? WHERE id=?',name,code,category||'',price,+cost||0,sup,pid)}
-    else{pid=uid();run('INSERT INTO products(id,name,code,category,price,cost,supplier_id) VALUES(?,?,?,?,?,?,?)',pid,name,code,category||'',price,+cost||0,sup)}
+    const demo=[['بلوزة قطن','بلوزات',90,150,'s1','قطعة','BLZ/11/101'],['فستان سهرة','فساتين',400,790,'s2','قطعة','FSD/22/202'],['بنطلون جينز','بناطيل',200,390,'s1','قطعة','JNZ/33/303']];
+    let bc=100000;for(const [n,c,cost,price,sup,unit,code] of demo){const pid=uid();run('INSERT INTO products(id,name,code,category,cost,price,supplier_id,unit) VALUES(?,?,?,?,?,?,?,?)',pid,n,code,c,cost,price,sup,unit);
+      const vid=uid();run("INSERT INTO variants(id,product_id,size,color,barcode,min_qty) VALUES(?,?,'','',?,2)",vid,pid,String(++bc));
+      move({loc:'w0',v:vid,qty:20,kind:'opening',supplier:sup,cost});move({loc:'b1',v:vid,qty:5,kind:'opening',cost});move({loc:'b2',v:vid,qty:3,kind:'opening',cost})}});
+  api.saveItem=(u,{id,name,code,unit,category,price,cost,supplier_id,barcode,min_qty})=>tx(()=>{need(u,'manager');name=String(name||'').trim();code=String(code||'').trim();if(!name)err('اكتب اسم الصنف');price=+price;if(!(price>=0))err('السعر غلط');
+    const sup=supplier_id||null,un=String(unit||'').trim();let pid=id;
+    if(pid){if(!one('SELECT 1 x FROM products WHERE id=?',pid))err('الصنف غير موجود');run('UPDATE products SET name=?,code=?,category=?,price=?,cost=?,supplier_id=?,unit=? WHERE id=?',name,code,category||'',price,+cost||0,sup,un,pid)}
+    else{pid=uid();run('INSERT INTO products(id,name,code,category,price,cost,supplier_id,unit) VALUES(?,?,?,?,?,?,?,?)',pid,name,code,category||'',price,+cost||0,sup,un)}
     const maxBc=()=>one("SELECT COALESCE(MAX(CAST(barcode AS INTEGER)),100000) m FROM variants WHERE barcode GLOB '[0-9]*'").m;
-    for(const v of variants){let bc=String(v.barcode||'').trim();const mq=Number.isFinite(+v.min_qty)&&v.min_qty!==''?+v.min_qty:2;
-      if(v.id){const o=one('SELECT * FROM variants WHERE id=? AND product_id=?',v.id,pid);if(!o)err('مقاس غلط');if(!bc)bc=o.barcode;
-        if(one('SELECT 1 x FROM variants WHERE barcode=? AND id<>?',bc,v.id))err('الباركود '+bc+' مستخدم قبل كده');
-        run('UPDATE variants SET size=?,color=?,barcode=?,min_qty=? WHERE id=?',v.size||'',v.color||'',bc,mq,v.id)}
-      else{if(!bc)bc=String(maxBc()+1);if(one('SELECT 1 x FROM variants WHERE barcode=?',bc))err('الباركود '+bc+' مستخدم قبل كده');
-        run('INSERT INTO variants(id,product_id,size,color,barcode,min_qty) VALUES(?,?,?,?,?,?)',uid(),pid,v.size||'',v.color||'',bc,mq)}}
+    let bc=String(barcode||'').trim();const mq=Number.isFinite(+min_qty)&&min_qty!==''&&min_qty!=null?+min_qty:2;
+    const ex=one('SELECT * FROM variants WHERE product_id=? ORDER BY id LIMIT 1',pid);
+    if(ex){if(!bc)bc=ex.barcode;if(one('SELECT 1 x FROM variants WHERE barcode=? AND id<>?',bc,ex.id))err('الباركود '+bc+' مستخدم قبل كده');run("UPDATE variants SET size='',color='',barcode=?,min_qty=? WHERE id=?",bc,mq,ex.id)}
+    else{if(!bc)bc=String(maxBc()+1);if(one('SELECT 1 x FROM variants WHERE barcode=?',bc))err('الباركود '+bc+' مستخدم قبل كده');run("INSERT INTO variants(id,product_id,size,color,barcode,min_qty) VALUES(?,?,'','',?,?)",uid(),pid,bc,mq)}
     log(u,'saveItem',pid+' '+name);return {id:pid}});
   api.priceEdits=(u)=>{need(u,'manager');return q("SELECT a.ts,a.detail,COALESCE(us.name,'—') usr FROM audit a LEFT JOIN users us ON us.id=a.user_id WHERE a.action='تعديل سعر' ORDER BY a.ts DESC LIMIT 50")};
   api.nextInvNo=()=>((one("SELECT n FROM seq WHERE k='inv'")||{}).n||0)+1;
@@ -228,14 +241,15 @@ function make(file){
   api.importItems=(u,{location,rows})=>tx(()=>{need(u,'manager');if(location)loc(location);if(!rows||!rows.length)err('الملف فاضي');if(rows.length>5000)err('الملف كبير، قسمه');let np=0,nv=0,uv=0,nq=0;
     const maxBc=()=>one("SELECT COALESCE(MAX(CAST(barcode AS INTEGER)),100000) m FROM variants WHERE barcode GLOB '[0-9]*'").m;
     for(const [i,r] of rows.entries()){const name=String(r.name||'').trim();if(!name)err('سطر '+(i+2)+': الاسم فاضي');const price=+r.price;if(!(price>=0))err('سطر '+(i+2)+': السعر غلط');
-      let p=one('SELECT * FROM products WHERE name=?',name);let sup=null;if(r.supplier){const s=one('SELECT id FROM suppliers WHERE name=?',String(r.supplier).trim());sup=s?s.id:null}
-      if(!p){const pid=uid();run('INSERT INTO products(id,name,code,category,price,cost,supplier_id) VALUES(?,?,?,?,?,?,?)',pid,name,String(r.code||'').trim(),r.category||'',price,+r.cost||0,sup);p={id:pid};np++}
-      else run('UPDATE products SET price=?,code=COALESCE(NULLIF(?,\'\'),code),category=COALESCE(NULLIF(?,\'\'),category),cost=CASE WHEN ?>0 THEN ? ELSE cost END,supplier_id=COALESCE(?,supplier_id) WHERE id=?',price,String(r.code||'').trim(),r.category||'',+r.cost||0,+r.cost||0,sup,p.id);
-      const size=String(r.size||'').trim(),color=String(r.color||'').trim();let bc=String(r.barcode||'').trim();
-      let v=bc?one('SELECT * FROM variants WHERE barcode=?',bc):one('SELECT * FROM variants WHERE product_id=? AND size=? AND color=?',p.id,size,color);
-      const mq=Number.isFinite(+r.min_qty)&&r.min_qty!==''&&r.min_qty!=null?+r.min_qty:2;let vid;
-      if(v){if(v.product_id!==p.id)err('سطر '+(i+2)+': الباركود '+bc+' تابع لصنف تاني');run('UPDATE variants SET size=?,color=?,min_qty=? WHERE id=?',size,color,mq,v.id);vid=v.id;uv++}
-      else{vid=uid();if(!bc)bc=String(maxBc()+1);run('INSERT INTO variants(id,product_id,size,color,barcode,min_qty) VALUES(?,?,?,?,?,?)',vid,p.id,size,color,bc,mq);nv++}
+      const code=String(r.code||'').trim(),unit=String(r.unit||'').trim();
+      let p=code?one('SELECT * FROM products WHERE code=?',code):null;if(!p)p=one('SELECT * FROM products WHERE name=?',name);
+      let sup=null;if(r.supplier){const s=one('SELECT id FROM suppliers WHERE name=?',String(r.supplier).trim());sup=s?s.id:null}
+      if(!p){const pid=uid();run('INSERT INTO products(id,name,code,category,price,cost,supplier_id,unit) VALUES(?,?,?,?,?,?,?,?)',pid,name,code,r.category||'',price,+r.cost||0,sup,unit);p={id:pid};np++}
+      else run("UPDATE products SET price=?,code=COALESCE(NULLIF(?,''),code),category=COALESCE(NULLIF(?,''),category),cost=CASE WHEN ?>0 THEN ? ELSE cost END,supplier_id=COALESCE(?,supplier_id),unit=COALESCE(NULLIF(?,''),unit) WHERE id=?",price,code,r.category||'',+r.cost||0,+r.cost||0,sup,unit,p.id);
+      const mq=Number.isFinite(+r.min_qty)&&r.min_qty!==''&&r.min_qty!=null?+r.min_qty:2;let bc=String(r.barcode||'').trim();
+      let v=bc?one('SELECT * FROM variants WHERE barcode=?',bc):one('SELECT * FROM variants WHERE product_id=?',p.id);let vid;
+      if(v){if(v.product_id!==p.id)err('سطر '+(i+2)+': الباركود '+bc+' تابع لصنف تاني');run("UPDATE variants SET size='',color='',min_qty=? WHERE id=?",mq,v.id);vid=v.id;uv++}
+      else{vid=uid();if(!bc)bc=String(maxBc()+1);run("INSERT INTO variants(id,product_id,size,color,barcode,min_qty) VALUES(?,?,'','',?,?)",vid,p.id,bc,mq);nv++}
       const qn=Math.floor(+r.qty);if(location&&qn>0){move({loc:location,v:vid,qty:qn,kind:'opening',user:u.id,reason:'رصيد افتتاحي (استيراد)'});nq+=qn}}
     log(u,'استيراد أصناف',rows.length+' سطر');return{rows:rows.length,newProducts:np,newVariants:nv,updated:uv,qty:nq}});
   // ---- stage 2: supplier accounts, expenses, profit ----
@@ -523,11 +537,11 @@ function make(file){
     if(location&&location!=='all'){loc(location);w+=' AND s.location_id=?';a.push(location)}
     const term=String(qq||'').trim();
     if(term){w+=" AND (COALESCE(p.code,'') LIKE ? OR COALESCE(p.name,'') LIKE ? OR COALESCE(v.barcode,'') LIKE ?)";const like='%'+term+'%';a.push(like,like,like)}
-    const rows=q("SELECT COALESCE(p.code,'') code,p.name name,v.size size,v.color color,"+
+    const rows=q("SELECT COALESCE(p.code,'') code,p.name name,"+
       "SUM(CASE WHEN l.qty>0 THEN l.qty ELSE 0 END) sold,SUM(CASE WHEN l.qty<0 THEN -l.qty ELSE 0 END) ret,"+ 
       "SUM(CASE WHEN l.qty>0 THEN l.qty*l.price ELSE 0 END) sold_amt,SUM(CASE WHEN l.qty<0 THEN -l.qty*l.price ELSE 0 END) ret_amt,"+
-      "SUM(l.qty) net,SUM(l.qty*l.price) amount FROM sale_lines l JOIN sales s ON s.id=l.sale_id JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id WHERE "+w+" GROUP BY v.id ORDER BY sold DESC,p.name,v.size,v.color LIMIT 2000",...a)
-      .map(r=>({code:r.code||'',name:r.name||'',size:r.size||'',color:r.color||'',sold:Math.round(+r.sold||0),ret:Math.round(+r.ret||0),net:Math.round(+r.net||0),sold_amt:rnd2(r.sold_amt),ret_amt:rnd2(r.ret_amt),amount:rnd2(r.amount)}));
+      "SUM(l.qty) net,SUM(l.qty*l.price) amount FROM sale_lines l JOIN sales s ON s.id=l.sale_id JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id WHERE "+w+" GROUP BY v.id ORDER BY sold DESC,p.name LIMIT 2000",...a)
+      .map(r=>({code:r.code||'',name:r.name||'',sold:Math.round(+r.sold||0),ret:Math.round(+r.ret||0),net:Math.round(+r.net||0),sold_amt:rnd2(r.sold_amt),ret_amt:rnd2(r.ret_amt),amount:rnd2(r.amount)}));
     const ia=[from,to];let iw='ts>=? AND ts<?';if(location&&location!=='all'){iw+=' AND location_id=?';ia.push(location)}
     const inv=one('SELECT COUNT(*) n,COALESCE(SUM(CASE WHEN total>0 THEN total ELSE 0 END),0) gross,COALESCE(SUM(CASE WHEN total<0 THEN -total ELSE 0 END),0) back FROM sales WHERE '+iw,...ia);
     const t=rows.reduce((x,r)=>({sold:x.sold+r.sold,ret:x.ret+r.ret,net:x.net+r.net,sold_amt:x.sold_amt+r.sold_amt,ret_amt:x.ret_amt+r.ret_amt,amount:x.amount+r.amount}),{sold:0,ret:0,net:0,sold_amt:0,ret_amt:0,amount:0});
@@ -542,7 +556,7 @@ function make(file){
       const low=api.shortages(l.id);
       return{id:l.id,name:l.name,invoices:s.n,sales:r2(s.t),credit:r2(s.cr),cash:r2(s.t-s.cr),returns_n:rt.n,returns:r2(rt.t),defects:df.n,expenses:r2(ex.a),
         shift:sh?{status:sh.status,opening:r2(sh.opening),counted:sh.counted==null?null:r2(sh.counted),diff:sh.diff==null?null:r2(sh.diff)}:null,
-        low_n:low.length,low_top:low.slice(0,5).map(x=>({name:x.name,size:x.size,color:x.color,bal:x.bal}))}});
+        low_n:low.length,low_top:low.slice(0,5).map(x=>({name:x.name,unit:x.unit,bal:x.bal}))}});
     const sup=api.supplierBalances(u).reduce((a,x)=>a+Math.max(0,x.balance),0);
     const sp=one("SELECT COALESCE(SUM(amount),0) a FROM supplier_txn WHERE kind='payment' AND ts>=? AND ts<?",from,to);
     return{branches:br,supplier_due:r2(sup),supplier_paid:r2(sp.a)}};
@@ -666,13 +680,13 @@ function make(file){
     // 1) أصناف راكدة
     if(has('راكد','راكن','مش بيتبيع','مش بتتبيع','بايعه قليل')){
       const cut=new Date(Date.now()-30*864e5).toISOString();
-      const rows=q(`SELECT p.name,v.size,v.color,COALESCE((SELECT SUM(qty) FROM moves m WHERE m.variant_id=v.id AND m.location_id=?),0) bal FROM variants v JOIN products p ON p.id=v.product_id WHERE COALESCE((SELECT SUM(qty) FROM moves m WHERE m.variant_id=v.id AND m.location_id=?),0)>0 AND NOT EXISTS(SELECT 1 FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE l.variant_id=v.id AND s.ts>=? AND s.location_id=?) ORDER BY p.name,v.size`,CL,CL,cut,CL);
-      return T('الأصناف الراكدة — '+lnB,'في '+rows.length+' صنف/مقاس عندهم رصيد ومباعتوش في آخر 30 يوم.'+cnt(rows.length,15),['الصنف','المقاس','اللون','الرصيد'],rows.slice(0,15).map(r=>[r.name,r.size,r.color||'',r.bal]),null,'لو عايز تصرفهم: مرتجع للمورد بسبب "صنف راكد" أو تخفيض.');
+      const rows=q(`SELECT p.name,p.unit,COALESCE((SELECT SUM(qty) FROM moves m WHERE m.variant_id=v.id AND m.location_id=?),0) bal FROM variants v JOIN products p ON p.id=v.product_id WHERE COALESCE((SELECT SUM(qty) FROM moves m WHERE m.variant_id=v.id AND m.location_id=?),0)>0 AND NOT EXISTS(SELECT 1 FROM sale_lines l JOIN sales s ON s.id=l.sale_id WHERE l.variant_id=v.id AND s.ts>=? AND s.location_id=?) ORDER BY p.name`,CL,CL,cut,CL);
+      return T('الأصناف الراكدة — '+lnB,'في '+rows.length+' صنف عندهم رصيد ومباعتوش في آخر 30 يوم.'+cnt(rows.length,15),['الصنف','الرصيد'],rows.slice(0,15).map(r=>[r.name,r.bal]),null,'لو عايز تصرفهم: مرتجع للمورد بسبب "صنف راكد" أو تخفيض.');
     }
     // 2) النواقص
     if(has('ناقص','نواقص','نقص','تحت الحد')){
       const r=api.shortages(CL);
-      return T('النواقص — '+lnB,'في '+r.length+' صنف/مقاس تحت الحد الأدنى في '+lnB+'.'+cnt(r.length,15),['الصنف','المقاس','اللون','المتاح','المطلوب'],r.slice(0,15).map(x=>[x.name,x.size,x.color||'',x.bal,x.need]));
+      return T('النواقص — '+lnB,'في '+r.length+' صنف تحت الحد الأدنى في '+lnB+'.'+cnt(r.length,15),['الصنف','الوحدة','المتاح','المطلوب'],r.slice(0,15).map(x=>[x.name,x.unit||'',x.bal,x.need]));
     }
     // 3) مرتجع للمورد
     if(has('مرتجع','مرتجعات')){
@@ -743,17 +757,17 @@ function make(file){
     if(has('فرق تحويل','فروق تحويل','فرق التحويلات','فروق التحويلات','تحويل ناقص','نقص تحويل','ناقص من التحويل')){
       let w="t.status='done' AND l.qty_recv IS NOT NULL AND l.qty_recv<>l.qty_sent AND t.ts>=? AND t.ts<?",a=[from,to];
       if(!own){if(!u.location_id)return T('فروق التحويلات','محتاج تحدد الفرع.');w+=' AND t.to_loc=?';a.push(u.location_id)}
-      const rows=q("SELECT t.no,t.ts,t.from_loc,t.to_loc,us.name sender,ru.name receiver,p.name,v.size,v.color,l.qty_sent sent,l.qty_recv recv FROM transfer_lines l JOIN transfers t ON t.id=l.transfer_id JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id LEFT JOIN users us ON us.id=t.user_id LEFT JOIN users ru ON ru.id=t.recv_user WHERE "+w+" ORDER BY t.ts DESC LIMIT 20",...a);
+      const rows=q("SELECT t.no,t.ts,t.from_loc,t.to_loc,us.name sender,ru.name receiver,p.name,p.unit,l.qty_sent sent,l.qty_recv recv FROM transfer_lines l JOIN transfers t ON t.id=l.transfer_id JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id LEFT JOIN users us ON us.id=t.user_id LEFT JOIN users ru ON ru.id=t.recv_user WHERE "+w+" ORDER BY t.ts DESC LIMIT 20",...a);
       if(!rows.length)return T('فروق التحويلات — '+per,'مفيش فروق تحويلات في '+per+'.');
       const miss=rows.reduce((x,r)=>x+(r.recv-r.sent),0);
-      return T('فروق التحويلات — '+per,'في '+rows.length+' فرق، إجمالي الناقص '+Math.abs(miss)+' قطعة.',['الإذن','التاريخ','من ← إلى','الصنف','اتبعت','وصل','الفرق','حوّل','استلم'],rows.map(r=>[r.no,fd(r.ts),M(r.from_loc)+' ← '+M(r.to_loc),r.name+' '+r.size+(r.color?' / '+r.color:''),r.sent,r.recv,r.recv-r.sent,r.sender||'',r.receiver||'']));
+      return T('فروق التحويلات — '+per,'في '+rows.length+' فرق، إجمالي الناقص '+Math.abs(miss)+' قطعة.',['الإذن','التاريخ','من ← إلى','الصنف','اتبعت','وصل','الفرق','حوّل','استلم'],rows.map(r=>[r.no,fd(r.ts),M(r.from_loc)+' ← '+M(r.to_loc),r.name,r.sent,r.recv,r.recv-r.sent,r.sender||'',r.receiver||'']));
     }
     if(has('في الطريق','تحويلات جايه','تحويلات جاية','تحويل جايه','تحويل جاي','مستني استلام','لسه موصلش','موصلش')){
       let rows=q("SELECT t.id,t.no,t.ts,t.from_loc,t.to_loc,us.name sender FROM transfers t LEFT JOIN users us ON us.id=t.user_id WHERE t.status='transit' ORDER BY t.ts DESC");
       if(!own&&u.location_id)rows=rows.filter(t=>t.to_loc===u.location_id||t.from_loc===u.location_id);
       if(!rows.length)return T('تحويلات في الطريق','مفيش أي تحويل في الطريق دلوقتي. كل التحويلات اتستلمت.');
-      const rows2=rows.map(t=>{const l=q('SELECT l.qty_sent s,p.name,v.size FROM transfer_lines l JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id WHERE l.transfer_id=?',t.id);
-        return [t.no,fd(t.ts),M(t.from_loc)+' ← '+M(t.to_loc),t.sender||'',l.reduce((x,y)=>x+y.s,0),l.map(y=>y.name+' '+y.size).slice(0,3).join('، ')+(l.length>3?' …':'')]});
+      const rows2=rows.map(t=>{const l=q('SELECT l.qty_sent s,p.name FROM transfer_lines l JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id WHERE l.transfer_id=?',t.id);
+        return [t.no,fd(t.ts),M(t.from_loc)+' ← '+M(t.to_loc),t.sender||'',l.reduce((x,y)=>x+y.s,0),l.map(y=>y.name).slice(0,3).join('، ')+(l.length>3?' …':'')]});
       return T('تحويلات في الطريق','في '+rows.length+' تحويل مستني استلام، إجمالي '+rows2.reduce((x,r)=>x+r[4],0)+' قطعة.',['الإذن','التاريخ','من ← إلى','حوّل','القطع','أصناف'],rows2);
     }
     if(has('تحويل','تحويلات','نقل بضاعه','منقول')){
@@ -775,10 +789,10 @@ function make(file){
     if(has('جرد','تسويه جرد','فروق الجرد','عد البضاعه')){
       let w="m.kind='count_adj' AND m.ts>=? AND m.ts<?",a=[from,to];
       if(!own&&u.location_id){w+=' AND m.location_id=?';a.push(u.location_id)}
-      const rows=q("SELECT m.ts,m.location_id loc,p.name,v.size,v.color,m.qty,us.name usr FROM moves m JOIN variants v ON v.id=m.variant_id JOIN products p ON p.id=v.product_id LEFT JOIN users us ON us.id=m.user_id WHERE "+w+" ORDER BY m.ts DESC LIMIT 20",...a);
+      const rows=q("SELECT m.ts,m.location_id loc,p.name,m.qty,us.name usr FROM moves m JOIN variants v ON v.id=m.variant_id JOIN products p ON p.id=v.product_id LEFT JOIN users us ON us.id=m.user_id WHERE "+w+" ORDER BY m.ts DESC LIMIT 20",...a);
       if(!rows.length)return T('الجرد — '+per,'مفيش فروق جرد في '+per+'.');
       const up=rows.filter(r=>r.qty>0).reduce((x,r)=>x+r.qty,0),dn=rows.filter(r=>r.qty<0).reduce((x,r)=>x-r.qty,0);
-      return T('الجرد — '+per,'في '+rows.length+' تعديل جرد: زيادة '+up+' قطعة ونقص '+dn+' قطعة.',['التاريخ','المكان','الصنف','الفرق','اللي عمل'],rows.map(r=>[fd(r.ts),M(r.loc),r.name+' '+r.size+(r.color?' / '+r.color:''),(r.qty>0?'+':'')+r.qty,r.usr||'']));
+      return T('الجرد — '+per,'في '+rows.length+' تعديل جرد: زيادة '+up+' قطعة ونقص '+dn+' قطعة.',['التاريخ','المكان','الصنف','الفرق','اللي عمل'],rows.map(r=>[fd(r.ts),M(r.loc),r.name,(r.qty>0?'+':'')+r.qty,r.usr||'']));
     }
     if(has('قيمه المخزون','قيمة المخزون','راس المال','بكام المخزون','عدد الاصناف','كام صنف','قيمه البضاعه','رصيد المخزون','قيمه المخزن')){
       const rows=q("SELECT l.id,l.name,COUNT(DISTINCT CASE WHEN m.qty>0 THEN m.variant_id END) kinds,COALESCE(SUM(m.qty),0) qty,COALESCE(SUM(m.qty*COALESCE(p.cost,0)),0) cost,COALESCE(SUM(m.qty*COALESCE(p.price,0)),0) sale FROM locations l LEFT JOIN moves m ON m.location_id=l.id LEFT JOIN variants v ON v.id=m.variant_id LEFT JOIN products p ON p.id=v.product_id WHERE l.active=1 GROUP BY l.id ORDER BY l.type DESC,l.name");
@@ -855,9 +869,9 @@ function make(file){
       if(!vids){const hit=q('SELECT id,name FROM products').map(p=>{const n=an(p.name),ws=n.split(' ').filter(w=>w.length>=3),m=ws.filter(w=>t.includes(w));return{p,id:p.id,n,ws,m,sc:m.length+(t.includes(n)?3:0)}}).filter(x=>x.m.length).sort((a,b)=>b.sc-a.sc||b.n.length-a.n.length)[0];
         if(hit){vids=q('SELECT id FROM variants WHERE product_id=?',hit.id).map(x=>x.id);pname=hit.p.name}}
       if(!vids||!vids.length)return{ok:1,title:'رصيد صنف',text:'مش لاقي الصنف ده. اكتب جزء من اسم الصنف أو الباركود بالظبط.',examples:['كام في المخزن من فستان','كام في المخزن من عباية','النواقص']};
-      const rows=vids.map(id=>{const v=one('SELECT * FROM variants WHERE id=?',id);return[v.size,v.color||'',v.barcode||'',stock(CL,id)]});
-      const tot=rows.reduce((a,x)=>a+x[3],0);
-      return T('رصيد: '+pname+' — '+lnB,'الإجمالي '+tot+' قطعة في '+lnB+'.',['المقاس','اللون','الباركود','الرصيد'],rows,['الإجمالي','','',tot]);
+      const rows=vids.map(id=>{const v=one('SELECT * FROM variants WHERE id=?',id);return[v.barcode||'',stock(CL,id)]});
+      const tot=rows.reduce((a,x)=>a+x[1],0);
+      return T('رصيد: '+pname+' — '+lnB,'الإجمالي '+tot+' قطعة في '+lnB+'.',['الباركود','الرصيد'],rows,['الإجمالي',tot]);
     }
     // 12) المبيعات
     if(has('مبيعات','بعت','بعنا','ايراد','فاتوره','فواتير','كسبنا','دخل')){
