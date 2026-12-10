@@ -322,9 +322,9 @@ VIEWS.salesrep=m=>{const td=todayStr();const nw=new Date();const f1=nw.getFullYe
   const invNet=r=>Math.round(((r.invoices.gross-r.invoices.back)||0)*100)/100;
   function draw(r){const lc=r.location==='all'?'كل الفروع':lname(r.location);
     const card=(t,v)=>'<div style="flex:1;min-width:108px;text-align:center"><div class="mute" style="font-size:12px">'+t+'</div><div style="font-size:23px;font-weight:800">'+v+'</div></div>';
-    const cards='<div class="card" style="display:flex;gap:10px;flex-wrap:wrap">'+card('قطع اتباعت',fmt(r.totals.sold))+card('مرتجع',fmt(r.totals.ret))+card('إجمالي البنود',fmt(r.totals.amount))+card('صافي الفواتير',fmt(invNet(r)))+'</div>';
+    const cards='<div class="card" style="display:flex;gap:10px;flex-wrap:wrap">'+card('قطع اتباعت',fmt(r.totals.sold))+card('مرتجع',fmt(r.totals.ret))+card('إجمالي البنود',fmt(r.totals.amount))+(r.q?'':card('صافي الفواتير',fmt(invNet(r))))+'</div>';
     const dsc=Math.round((r.totals.amount-invNet(r))*100)/100;
-    const meta='<p class="mute" style="font-size:13px;margin:0 0 8px">من '+dd(r.from)+' إلى '+lastDay(r)+' · '+esc(lc)+' · '+r.invoices.n+' فاتورة'+(dsc>0.005?' · خصومات الفواتير '+fmt(dsc)+' ج.م':'')+(r.q?' · بحث: '+esc(r.q):'')+'</p>';
+    const meta='<p class="mute" style="font-size:13px;margin:0 0 8px">من '+dd(r.from)+' إلى '+lastDay(r)+' · '+esc(lc)+(r.q?' · بحث: '+esc(r.q)+' · '+r.rows.length+' صنف':' · '+r.invoices.n+' فاتورة'+(dsc>0.005?' · خصومات الفواتير '+fmt(dsc)+' ج.م':''))+'</p>';
     const table=r.rows.length?'<div class="tw"><table><tr><th>الكود</th><th>الصنف</th><th>المقاس</th><th>اللون</th><th>اتباع</th><th>مرتجع</th><th>الصافي</th><th>المبلغ</th></tr>'
       +r.rows.map(x=>'<tr><td class="num">'+esc(x.code||'—')+'</td><td>'+esc(x.name)+'</td><td class="num">'+esc(x.size||'')+'</td><td>'+esc(x.color||'')+'</td><td class="num">'+fmt(x.sold)+'</td><td class="num">'+(x.ret?fmt(x.ret):'—')+'</td><td class="num">'+fmt(x.net)+'</td><td class="num">'+fmt(x.amount)+'</td></tr>').join('')
       +'<tr style="font-weight:800;background:#f1ece1"><td colspan="4">الإجمالي</td><td class="num">'+fmt(r.totals.sold)+'</td><td class="num">'+fmt(r.totals.ret)+'</td><td class="num">'+fmt(r.totals.net)+'</td><td class="num">'+fmt(r.totals.amount)+'</td></tr></table></div>'
@@ -332,7 +332,7 @@ VIEWS.salesrep=m=>{const td=todayStr();const nw=new Date();const f1=nw.getFullYe
     $('#srout').innerHTML=cards+'<div class="card">'+meta+table+'</div>'}
   function printRep(){const r=S.srres;if(!r){toast('اعرض التقرير الأول',1);return}
     const lc=r.location==='all'?'كل الفروع':lname(r.location);
-    const html='<h3>'+esc(D.settings.shop||'نظامي ستوك')+' — تقرير المبيعات</h3><div class="meta">من '+dd(r.from)+' إلى '+lastDay(r)+' · '+esc(lc)+' · '+r.invoices.n+' فاتورة'+(r.q?' · بحث: '+esc(r.q):'')+' · اتباع '+fmt(r.totals.sold)+' قطعة · إجمالي البنود '+fmt(r.totals.amount)+' ج.م · صافي الفواتير '+fmt(invNet(r))+' ج.م</div>'
+    const html='<h3>'+esc(D.settings.shop||'نظامي ستوك')+' — تقرير المبيعات</h3><div class="meta">من '+dd(r.from)+' إلى '+lastDay(r)+' · '+esc(lc)+(r.q?' · بحث: '+esc(r.q):' · '+r.invoices.n+' فاتورة · صافي الفواتير '+fmt(invNet(r))+' ج.م')+' · اتباع '+fmt(r.totals.sold)+' قطعة · إجمالي البنود '+fmt(r.totals.amount)+' ج.م</div>'
       +'<table><tr><th>الكود</th><th>الصنف</th><th>المقاس</th><th>اللون</th><th>اتباع</th><th>مرتجع</th><th>الصافي</th><th>المبلغ</th></tr>'
       +r.rows.map(x=>'<tr><td>'+esc(x.code||'—')+'</td><td class="nm">'+esc(x.name)+'</td><td>'+esc(x.size||'')+'</td><td>'+esc(x.color||'')+'</td><td>'+fmt(x.sold)+'</td><td>'+fmt(x.ret)+'</td><td>'+fmt(x.net)+'</td><td>'+fmt(x.amount)+'</td></tr>').join('')
       +'<tr class="tot"><td colspan="4">الإجمالي</td><td>'+fmt(r.totals.sold)+'</td><td>'+fmt(r.totals.ret)+'</td><td>'+fmt(r.totals.net)+'</td><td>'+fmt(r.totals.amount)+'</td></tr></table>';
