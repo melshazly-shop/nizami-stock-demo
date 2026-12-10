@@ -44,8 +44,8 @@ function picker(id,onPick,opts={}){const el=$('#'+id);el.innerHTML='<input place
   const show=q=>{q=q.trim().toLowerCase();if(!q){res.style.display='none';return[]}
     const m=D.variants.filter(v=>v.barcode===q||(vname(v.id)).toLowerCase().includes(q)||v.barcode.includes(q)||pcode(v).toLowerCase().includes(q)).slice(0,30);
     res.style.display=m.length?'block':'none';res.innerHTML=m.map(v=>'<div data-id="'+v.id+'"><b>'+esc(vname(v.id))+'</b><span class="mute num">'+(pcode(v)?esc(pcode(v))+' · ':'')+(opts.noStock?'':'متاح '+stock(opts.loc?opts.loc():myLoc(),v.id))+'</span></div>').join('');return m};
-  inp.oninput=()=>show(inp.value);
-  inp.onkeydown=e=>{if(e.key!=='Enter')return;e.preventDefault();const q=inp.value.trim();
+  inp.oninput=()=>{const v=inp.value.trim();if(v){const ex=D.variants.filter(x=>x.barcode===v),longer=D.variants.some(x=>x.barcode!==v&&x.barcode.indexOf(v)===0);if(ex.length===1&&!longer){inp.value='';res.style.display='none';onPick(ex[0].id);return}}show(inp.value)};
+  inp.onkeydown=e=>{if(e.key!=='Enter')return;e.preventDefault();const q=inp.value.trim();if(!q)return;
     const byBc=D.variants.find(v=>v.barcode===q);
     const byCode=q?D.variants.filter(v=>pcode(v)&&pcode(v).toLowerCase()===q.toLowerCase()):[];
     const m=show(q);
@@ -71,8 +71,8 @@ function render(){try{sessionStorage.nzview=view}catch(e){}const a=$('#app');if(
   const short=D.me.role==='cashier'?0:shortCount();
   a.innerHTML='<div class="top">'+(view!=='home'?'<button class="back" id="bk">›</button>':'')+'<span class="brand" id="br">نظامي ستوك</span><span class="sp"></span>'+(D.locations.length>1?'<select id="gl">'+D.locations.map(l=>'<option value="'+l.id+'"'+(l.id===myLoc()?' selected':'')+'>'+esc(l.name)+'</option>').join('')+'</select>':'<span class="u">'+esc(lname(myLoc()))+'</span>')+'<span class="u">'+esc(D.me.name)+'</span><button class="btn sm ghost" id="lo">خروج</button></div><main id="m"></main>';
   $('#br').onclick=()=>{view='home';render()};if($('#bk'))$('#bk').onclick=()=>{view='home';render()};
-  if($('#gl'))$('#gl').onchange=e=>{LOC=e.target.value;try{localStorage.nzloc=LOC}catch(x){}render()};
-  $('#lo').onclick=()=>{token='';localStorage.ntok='';D=null;view='home';badg();render()};
+  if($('#gl'))$('#gl').onchange=e=>{LOC=e.target.value;try{localStorage.nzloc=LOC}catch(x){}S.sl=S.sh=S.cl=S.sl2=S.el=S.xt=null;render()};
+  $('#lo').onclick=()=>{token='';localStorage.ntok='';D=null;view='home';S={};LOC=null;badg();render()};
   (VIEWS[view]||VIEWS.home)($('#m'));const lb=licBanner();if(lb)a.insertAdjacentHTML('afterbegin',lb);badg()}
 function shortCount(){const l=myLoc();let n=0;for(const v of D.variants)if((l+'|'+v.id) in D.stock&&stock(l,v.id)<=v.minQty)n++;return n}
 function licBanner(){try{const L=D&&D.lic;if(!L||!D.me||!['owner','manager'].includes(D.me.role))return '';const dn=n=>n===1?'يوم واحد':n===2?'يومين':(n>=3&&n<=10?n+' أيام':n+' يوم');let msg='';if(L.state==='trial'&&L.daysLeft!=null&&L.daysLeft<=2)msg='فاضل '+dn(L.daysLeft)+' في التجربة';else if((L.state==='active'||L.state==='monthly')&&L.daysLeft!=null&&L.daysLeft<=5)msg='الاشتراك فاضل فيه '+dn(L.daysLeft);if(!msg)return '';return '<div id="licbar" style="background:#8a6d1f;color:#fff;padding:10px 12px;text-align:center;font-size:14px;font-weight:700">'+msg+(D.me.role==='owner'?' — من «الإعدادات ← الترخيص»':'')+'</div>'}catch(e){return ''}}
@@ -259,7 +259,7 @@ VIEWS.xfer=m=>{S.xi=S.xi||[];const L=D.allLocations;S.xf=S.xf||'w0';S.xt=S.xt||m
   m.innerHTML=head('تحويل بين الأماكن')+'<p class="mute" style="font-size:14px;margin-top:-6px">البضاعة بتتخصم من المكان اللي بيبعت وتبقى "في الطريق" لحد ما مدير المكان التاني يدوس "استلمت" من شاشة "تحويلات جاية".</p><div class="card"><div class="row"><div><label>من</label><select id="f">'+L.map(l=>'<option value="'+l.id+'"'+(l.id===S.xf?' selected':'')+'>'+esc(l.name)+'</option>').join('')+'</select></div><div><label>إلى</label><select id="t">'+L.map(l=>'<option value="'+l.id+'"'+(l.id===S.xt?' selected':'')+'>'+esc(l.name)+'</option>').join('')+'</select></div></div><div id="pk" style="margin-top:10px"></div></div><div class="card" id="tl"></div>';
   $('#f').onchange=e=>S.xf=e.target.value;$('#t').onchange=e=>S.xt=e.target.value;
   picker('pk',id=>{const x=S.xi.find(i=>i.id===id);if(x)x.qty++;else S.xi.push({id,qty:1});draw()},{loc:()=>S.xf});draw();
-  function draw(){$('#tl').innerHTML=(S.xi.length?S.xi.map((x,i)=>'<div class="line"><div class="nm">'+esc(vname(x.id))+'</div><input type="number" data-q="'+i+'" value="'+x.qty+'" style="width:80px"><button class="btn sm red" data-x="'+i+'">✕</button></div>').join(''):'<p class="mute" style="text-align:center">أضف أصناف للتحويل</p>')+'<div class="row" style="margin-top:12px"><button class="btn gold big" id="go"'+(S.xi.length?'':' disabled')+'>ابعت التحويل</button></div>';
+  function draw(){$('#tl').innerHTML=(S.xi.length?S.xi.map((x,i)=>'<div class="line"><div class="nm">'+esc(vname(x.id))+'</div><input type="number" data-q="'+i+'" value="'+x.qty+'" style="width:80px"><button class="btn sm red" data-x="'+i+'">✕</button></div>').join(''):'<p class="mute" style="text-align:center">أضف أصناف للتحويل</p>')+'<div class="row" style="margin-top:12px"><button class="btn gold big" id="go"'+(S.xi.length?'':' disabled')+'>ابعت التحويل</button></div>'+(S.xi.length?'':'<p class="mute" style="text-align:center;font-size:13px;margin-top:8px">الزر مقفول لحد ما تضيف صنف: امسح الباركود أو اكتبه ودوس Enter، أو دوس على الصنف من القايمة. الكمية بتبدأ 1 وتقدر تغيّرها.</p>')+'';
     $('#tl').querySelectorAll('[data-q]').forEach(i=>i.onchange=()=>S.xi[+i.dataset.q].qty=+i.value);$('#tl').querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{S.xi.splice(+b.dataset.x,1);draw()});
     $('#go').onclick=async()=>{try{await op('transfer',{from:S.xf,to:S.xt,items:S.xi.map(x=>({variantId:x.id,qty:x.qty}))},'اتبعت ✓ البضاعة في الطريق لحد ما الفرع التاني يأكد الاستلام');S.xi=[];draw()}catch(e){}}}};
 VIEWS.recv=m=>{S.ri=S.ri||[];S.rl=S.rl||'w0';
