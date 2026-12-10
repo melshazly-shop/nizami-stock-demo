@@ -30,6 +30,11 @@ function open(file){
   try{db.exec("ALTER TABLE expenses ADD COLUMN acc_id TEXT")}catch(e){}
   try{db.exec("ALTER TABLE cust_txn ADD COLUMN acc_id TEXT")}catch(e){}
   try{db.exec("ALTER TABLE supplier_txn ADD COLUMN acc_id TEXT")}catch(e){}
+  try{db.exec("CREATE TABLE IF NOT EXISTS outbox(id TEXT PRIMARY KEY,doc_kind TEXT NOT NULL,doc_key TEXT NOT NULL,loc TEXT,doc_no TEXT,ts TEXT,user_id TEXT,payload TEXT,status TEXT DEFAULT 'pending',tries INT DEFAULT 0,last_error TEXT,created_ts TEXT)")}catch(e){}
+  try{db.exec("CREATE UNIQUE INDEX IF NOT EXISTS ob_doc ON outbox(doc_kind,doc_key)")}catch(e){}
+  try{db.exec("CREATE INDEX IF NOT EXISTS ob_st ON outbox(status,ts)")}catch(e){}
+  try{db.exec("CREATE TABLE IF NOT EXISTS doc_seq(k TEXT PRIMARY KEY,n INT)")}catch(e){}
+  try{db.exec("CREATE TABLE IF NOT EXISTS sync_meta(k TEXT PRIMARY KEY,v TEXT)")}catch(e){}
   db.exec("CREATE TABLE IF NOT EXISTS emp_log(id INTEGER PRIMARY KEY AUTOINCREMENT,ts TEXT,emp_id TEXT,date TEXT,action TEXT,detail TEXT,by_user TEXT)")
   db.exec("CREATE TABLE IF NOT EXISTS transfer_lines(id INTEGER PRIMARY KEY AUTOINCREMENT,transfer_id TEXT,variant_id TEXT,qty_sent INT,qty_recv INT)");
   {const mv=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='moves'").get();
@@ -80,6 +85,7 @@ function make(file){
       if(qn-df>0)move({loc:location,v:v.id,qty:qn-df,kind:'receipt',doc_type:'receipt',doc_id:id,supplier:sup,user:u.id,cost:it.cost});
       if(df>0)move({loc:location,v:v.id,qty:df,kind:'defect_in',doc_type:'receipt',doc_id:id,supplier:sup,user:u.id,cost:it.cost,reason:'ديفو استلام'});}
     if(supplier){const tot=items.reduce((a,i)=>a+(+i.qty)*(+i.cost||0),0);if(tot>0)run('INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,user_id,location_id) VALUES(?,?,?,?,?,?,?,?,?)',uid(),now(),supplier,'invoice',tot,'إذن استلام '+no,note||'',u.id,location)}
+    enq('receipt',id,location,{id,no,ts:now(),loc:location,user:u.id,supplier:supplier||null,items:items.map(i=>({variantId:i.variantId,qty:+i.qty,defect:+i.defect||0,cost:i.cost}))},u.id);
     log(u,'استلام بضاعة','إذن '+no);return{id,no}});
 
   api.sale=(u,{location,items,discount,pay,paid,cuid,cno,date,off,refSale,customer})=>tx(()=>{
@@ -107,6 +113,7 @@ function make(file){
       if(l.qn>0)move({loc:location,v:l.v.id,qty:-l.qn,kind:'sale',doc_type:'sale',doc_id:id,user:u.id,cost:l.p.cost,supplier:l.p.supplier_id});
       else if(l.defect)move({loc:location,v:l.v.id,qty:-l.qn,kind:'defect_in',doc_type:'sale',doc_id:id,user:u.id,cost:l.p.cost,supplier:l.p.supplier_id,reason:'عيب مصنع'});
       else move({loc:location,v:l.v.id,qty:-l.qn,kind:'return_in',doc_type:'sale',doc_id:id,user:u.id,cost:l.p.cost,supplier:l.p.supplier_id});}
+    enq((refSale||total<0)?'sale_return':'sale',id,location,{id,no,ts:date||now(),loc:location,user:u.id,pay:pay||'cash',total,discount:disc,paid:pd,customer:customer||null,ref_sale:refSale||null,cuid:cuid||null,items:lines.map(l=>({variantId:l.v.id,qty:l.qn,price:l.price,cost:l.p.cost,defect:l.defect}))},u.id,date||now());
     return{id,no,total,change:Math.max(0,pd-total)}});
 
   api.transfer=(u,{from,to,items})=>tx(()=>{need(u,'manager');loc(from);loc(to);if(from===to)err('نفس المكان');if(!items||!items.length)err('مفيش أصناف');
@@ -114,6 +121,7 @@ function make(file){
     const cum={};
     for(const it of items){const qn=+it.qty;if(!(qn>0)||!Number.isInteger(qn))err('الكمية لازم تكون رقم صحيح أكبر من صفر');cum[it.variantId]=(cum[it.variantId]||0)+qn;if(cum[it.variantId]>stock(from,it.variantId))err('الرصيد مش كفاية للتحويل');
       move({loc:from,v:it.variantId,qty:-qn,kind:'transfer_out',doc_type:'transfer',doc_id:id,user:u.id});run('INSERT INTO transfer_lines(transfer_id,variant_id,qty_sent,qty_recv) VALUES(?,?,?,NULL)',id,it.variantId,qn)}
+    enq('transfer',id,from,{id,no,ts:now(),from,to,user:u.id,items:items.map(x=>({variantId:x.variantId,qty:+x.qty}))},u.id);
     log(u,'تحويل (في الطريق)','إذن '+no);return{id,no}});
   const tLines=id=>q('SELECT l.variant_id vid,l.qty_sent sent,l.qty_recv recv,p.name,v.size,v.color FROM transfer_lines l JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id WHERE l.transfer_id=? ORDER BY l.id',id);
   api.incoming=(u)=>{need(u,'manager');const own=u.role==='owner'||!u.location_id;
@@ -129,6 +137,7 @@ function make(file){
       if(r>0)move({loc:t.to_loc,v:l.variant_id,qty:r,kind:'transfer_in',doc_type:'transfer',doc_id:id,user:u.id});
       run('UPDATE transfer_lines SET qty_recv=? WHERE id=?',r,l.id)}
     run("UPDATE transfers SET status='done',recv_user=?,recv_ts=? WHERE id=?",u.id,now(),id);
+    enq('transfer_recv',id,t.to_loc,{id,no:t.no,ts:now(),from:t.from_loc,to:t.to_loc,user:u.id,lines:(lines||[]).map(l=>({variantId:l.vid||l.variantId,qty:+l.qty}))},u.id);
     log(u,'استلام تحويل','إذن '+t.no);return{ok:1}});
   api.transferDiffs=(u,{from,to}={})=>{need(u,'owner');
     return q("SELECT t.no,t.ts,t.recv_ts,t.from_loc,t.to_loc,us.name sender,ru.name receiver,p.name,v.size,v.color,l.qty_sent sent,l.qty_recv recv FROM transfer_lines l JOIN transfers t ON t.id=l.transfer_id JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id LEFT JOIN users us ON us.id=t.user_id LEFT JOIN users ru ON ru.id=t.recv_user WHERE t.status='done' AND l.qty_recv IS NOT NULL AND l.qty_recv<>l.qty_sent AND t.ts>=? AND t.ts<? ORDER BY t.ts DESC LIMIT 300",from||'0',to||'9')};
@@ -240,6 +249,7 @@ function make(file){
     const id=uid(),ts=now();
     run('INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,method,user_id,acc_id) VALUES(?,?,?,?,?,?,?,?,?,?)',id,ts,supplier,'payment',a,'دفعة',note||'',method||'cash',u.id,A?A.id:null);
     if(A)accPost({acc:A.id,kind:'out',amount:a,ref_kind:'supplier_pay',ref_id:id,note:'دفعة مورد'+(note?' - '+note:''),user:u.id,ts});
+    enq('supplier_pay',id,u.location_id||syncBranch(),{id,ts,supplier,amount:a,method:method||'cash',note:note||'',acc:A?A.id:null,user:u.id},u.id,ts);
     log(u,'دفعة مورد',supplier+' '+a+(A?' من '+A.name:''));return{ok:1,acc:A?A.name:''}});
   api.supplierInvoice=(u,{supplier,amount,ref,note})=>tx(()=>{need(u,'owner');if(!one('SELECT 1 x FROM suppliers WHERE id=?',supplier))err('المورد غير موجود');const a=money(amount);
     run('INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,user_id) VALUES(?,?,?,?,?,?,?,?)',uid(),now(),supplier,'invoice',a,ref||'فاتورة','' +(note||''),u.id);log(u,'فاتورة مورد',supplier+' '+a);return{ok:1}});
@@ -265,6 +275,7 @@ function make(file){
     const id=uid(),ts=now();
     run('INSERT INTO expenses(id,ts,location_id,category,amount,note,user_id,acc_id) VALUES(?,?,?,?,?,?,?,?)',id,ts,location,category,a,note||'',u.id,A.id);
     accPost({acc:A.id,kind:'out',amount:a,ref_kind:'expense',ref_id:id,note:category+(note?' - '+note:''),user:u.id,ts});
+    enq('expense',id,location,{id,ts,loc:location,user:u.id,category,amount:a,note:note||'',acc:A.id,acc_name:A.name},u.id,ts);
     log(u,'مصروف',category+' '+a+' من '+A.name);return{ok:1,acc:A.name}});
   api.delExpense=(u,{id})=>tx(()=>{need(u,'owner');const e=one('SELECT * FROM expenses WHERE id=?',id);if(!e)err('المصروف مش موجود');run('DELETE FROM expenses WHERE id=?',id);log(u,'مسح مصروف',e.category+' '+e.amount);return{ok:1}});
   api.expenses=(u,{from,to,location})=>{need(u,'manager');const a=[from||'0',to||'9'];let w='ts>=? AND ts<?';if(location){w+=' AND location_id=?';a.push(location)}if(u.role!=='owner'&&u.location_id){w+=' AND location_id=?';a.push(u.location_id)}
@@ -449,6 +460,7 @@ function make(file){
     const id=uid(),ts=now();
     run('INSERT INTO cust_txn(id,ts,customer_id,kind,amount,ref,note,method,user_id,location_id,acc_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',id,ts,customer,'payment',a,'',note||'',method||'cash',u.id,u.location_id||null,A?A.id:null);
     if(A)accPost({acc:A.id,kind:'in',amount:a,ref_kind:'cust_pay',ref_id:id,note:'دفعة من '+c.name+(note?' - '+note:''),user:u.id,ts});
+    enq('customer_pay',id,u.location_id||syncBranch(),{id,ts,customer,amount:a,method:method||'cash',note:note||'',acc:A?A.id:null,user:u.id},u.id,ts);
     log(u,'دفعة من عميل',c.name+' '+a+(A?' في '+A.name:''));return{ok:1,acc:A?A.name:''}});
   api.delCustPay=(u,{id})=>tx(()=>{need(u,'owner');const t=one('SELECT * FROM cust_txn WHERE id=?',id);if(!t)err('الحركة مش موجودة');if(t.kind!=='payment')err('مسموح مسح الدفعات بس، الفواتير لأ');run('DELETE FROM cust_txn WHERE id=?',id);log(u,'مسح دفعة عميل',t.customer_id+' '+t.amount);return{ok:1}});
   // ---------- promos & commissions ----------
@@ -475,10 +487,13 @@ function make(file){
     return{sales_cash:cash.c,invoices:cash.n,sales_total:cash.t,returns_total:ret.t,returns_n:ret.n,cust_payments:cpay.c,expenses:exp.e,expected:Math.round((s.opening+cash.c+cpay.c-exp.e)*100)/100}};
   api.openShift=(u,{location,opening})=>tx(()=>{location=location||u.location_id;loc(location);if(!canSee(u,location))err('مش مسموح بالفرع ده');
     if(api.currentShift(u,{location}))err('في وردية مفتوحة للفرع ده');const o=+opening||0;if(o<0)err('العهدة غلط');
-    const id=uid();run("INSERT INTO shifts(id,location_id,user_id,opened_at,opening) VALUES(?,?,?,?,?)",id,location,u.id,now(),o);log(u,'فتح وردية',location+' عهدة '+o);return{id}});
+    const id=uid();run("INSERT INTO shifts(id,location_id,user_id,opened_at,opening) VALUES(?,?,?,?,?)",id,location,u.id,now(),o);
+    enq('shift_open',id,location,{id,loc:location,user:u.id,ts:now(),opening:o},u.id);
+    log(u,'فتح وردية',location+' عهدة '+o);return{id}});
   api.closeShift=(u,{location,counted})=>tx(()=>{location=location||u.location_id;const s=api.currentShift(u,{location});if(!s)err('مفيش وردية مفتوحة');
     const c=+counted;if(!(c>=0))err('العدّ غلط');const t=shiftTotals({...s,closed_at:now()});
     run("UPDATE shifts SET closed_at=?,counted=?,expected=?,diff=?,status='closed' WHERE id=?",now(),c,t.expected,Math.round((c-t.expected)*100)/100,s.id);
+    enq('shift_close',s.id,location,{id:s.id,loc:location,user:u.id,ts:now(),counted:c,expected:t.expected,diff:Math.round((c-t.expected)*100)/100},u.id);
     log(u,'تقفيل وردية',location+' فرق '+(c-t.expected));return{id:s.id,ok:1}});
   api.shiftX=(u,{location})=>{location=location||u.location_id;const s=api.currentShift(u,{location});if(!s)err('مفيش وردية مفتوحة');const t=shiftTotals(s);
     if(u.role==='cashier')return{opened_at:s.opened_at,invoices:t.invoices,returns_n:t.returns_n};
@@ -486,6 +501,37 @@ function make(file){
   api.shifts=(u,{location,limit})=>{need(u,'manager');let w='1=1';const a=[];if(u.role!=='owner'&&u.location_id){w+=' AND s.location_id=?';a.push(u.location_id)}if(location){w+=' AND s.location_id=?';a.push(location)}
     return q(`SELECT s.*,us.name user,l.name loc FROM shifts s LEFT JOIN users us ON us.id=s.user_id LEFT JOIN locations l ON l.id=s.location_id WHERE ${w} ORDER BY s.opened_at DESC LIMIT ?`,...a,+(limit||100)).map(s=>s.status==='open'?{...s,...shiftTotals(s),counted:undefined,diff:undefined}:s)};
   api.addLocation=(u,{name,type})=>tx(()=>{need(u,'owner');name=String(name||'').trim();if(!name)err('اكتب اسم المكان');if(!['branch','warehouse'].includes(type))err('النوع غلط');if(one('SELECT 1 x FROM locations WHERE name=?',name))err('المكان موجود');const id=uid();run('INSERT INTO locations(id,name,type) VALUES(?,?,?)',id,name,type);log(u,'مكان جديد',name);return{id}});
+  api.saveLocation=(u,{id,name,type,active})=>tx(()=>{need(u,'owner');const l=one('SELECT * FROM locations WHERE id=?',id);if(!l)err('المكان مش موجود');
+    if(name!=null){name=String(name).trim();if(!name)err('اكتب اسم المكان');if(one('SELECT 1 x FROM locations WHERE name=? AND id<>?',name,id))err('فيه مكان تاني بنفس الاسم')}
+    if(type&&type!==l.type)err('نوع المكان مش بيتغير بعد الإنشاء');
+    const act=active==null?+l.active:(+active?1:0);
+    if(!act&&+l.active){
+      if(l.type==='branch'&&!one("SELECT 1 x FROM locations WHERE type='branch' AND active=1 AND id<>?",id))err('لازم يفضل فرع واحد شغال على الأقل');
+      const st=one('SELECT COALESCE(SUM(qty),0) s FROM moves WHERE location_id=?',id).s;if(Math.abs(+st)>1e-9)err('فيه '+st+' قطعة في «'+l.name+'». حوّل البضاعة الأول وبعدين وقّفه');
+      const us=one('SELECT COUNT(*) n FROM users WHERE location_id=? AND active=1',id).n;if(us)err('فيه '+us+' مستخدم متسجل على المكان ده. غيّر فرعهم الأول');
+      const acc=one('SELECT COUNT(*) n FROM accounts WHERE location_id=? AND active=1',id).n;if(acc)err('فيه '+acc+' خزنة/حساب على المكان ده. راجع الخزائن الأول');
+      if((one("SELECT v FROM settings WHERE k='sync.branch'")||{}).v===id)err('المكان ده متسجل كهوية الفرع للمزامنة. غيّرها من شاشة المزامنة الأول')}
+    run('UPDATE locations SET name=?,active=? WHERE id=?',name||l.name,act,id);
+    if(name&&name!==l.name)log(u,'تغيير اسم مكان',l.name+' ← '+name);
+    if(act!==+l.active)log(u,act?'تشغيل مكان':'إيقاف مكان',name||l.name);
+    return{id,active:act}});
+  api.locationsAdmin=(u)=>{need(u,'owner');
+    return q("SELECT l.id,l.name,l.type,l.active,(SELECT COALESCE(SUM(qty),0) FROM moves m WHERE m.location_id=l.id) stock,(SELECT COUNT(*) FROM users us WHERE us.location_id=l.id AND us.active=1) users FROM locations l ORDER BY l.active DESC,l.type DESC,l.name").map(r=>({id:r.id,name:r.name,type:r.type,active:+r.active,stock:Math.round((+r.stock||0)*100)/100,users:+r.users||0}))};
+  api.salesReport=(u,{from,to,location,q:qq})=>{need(u,'manager');if(!from||!to)err('التاريخ ناقص');
+    if(u.role!=='owner'&&u.location_id){if(!location||location==='all')location=u.location_id;else if(location!==u.location_id)err('مش مسموح بالفرع ده')}
+    const a=[from,to];let w='s.ts>=? AND s.ts<?';
+    if(location&&location!=='all'){loc(location);w+=' AND s.location_id=?';a.push(location)}
+    const term=String(qq||'').trim();
+    if(term){w+=" AND (COALESCE(p.code,'') LIKE ? OR COALESCE(p.name,'') LIKE ? OR COALESCE(v.barcode,'') LIKE ?)";const like='%'+term+'%';a.push(like,like,like)}
+    const rows=q("SELECT COALESCE(p.code,'') code,p.name name,v.size size,v.color color,"+
+      "SUM(CASE WHEN l.qty>0 THEN l.qty ELSE 0 END) sold,SUM(CASE WHEN l.qty<0 THEN -l.qty ELSE 0 END) ret,"+ 
+      "SUM(CASE WHEN l.qty>0 THEN l.qty*l.price ELSE 0 END) sold_amt,SUM(CASE WHEN l.qty<0 THEN -l.qty*l.price ELSE 0 END) ret_amt,"+
+      "SUM(l.qty) net,SUM(l.qty*l.price) amount FROM sale_lines l JOIN sales s ON s.id=l.sale_id JOIN variants v ON v.id=l.variant_id JOIN products p ON p.id=v.product_id WHERE "+w+" GROUP BY v.id ORDER BY sold DESC,p.name,v.size,v.color LIMIT 2000",...a)
+      .map(r=>({code:r.code||'',name:r.name||'',size:r.size||'',color:r.color||'',sold:Math.round(+r.sold||0),ret:Math.round(+r.ret||0),net:Math.round(+r.net||0),sold_amt:rnd2(r.sold_amt),ret_amt:rnd2(r.ret_amt),amount:rnd2(r.amount)}));
+    const ia=[from,to];let iw='ts>=? AND ts<?';if(location&&location!=='all'){iw+=' AND location_id=?';ia.push(location)}
+    const inv=one('SELECT COUNT(*) n,COALESCE(SUM(CASE WHEN total>0 THEN total ELSE 0 END),0) gross,COALESCE(SUM(CASE WHEN total<0 THEN -total ELSE 0 END),0) back FROM sales WHERE '+iw,...ia);
+    const t=rows.reduce((x,r)=>({sold:x.sold+r.sold,ret:x.ret+r.ret,net:x.net+r.net,sold_amt:x.sold_amt+r.sold_amt,ret_amt:x.ret_amt+r.ret_amt,amount:x.amount+r.amount}),{sold:0,ret:0,net:0,sold_amt:0,ret_amt:0,amount:0});
+    return{rows,totals:{sold:t.sold,ret:t.ret,net:t.net,sold_amt:rnd2(t.sold_amt),ret_amt:rnd2(t.ret_amt),amount:rnd2(t.amount)},invoices:{n:+inv.n||0,gross:rnd2(inv.gross),back:rnd2(inv.back)},from,to,location:location||'all',q:term}};
   api.daySummary=(u,{from,to})=>{need(u,'owner');if(!from||!to)err('التاريخ ناقص');const r2=x=>Math.round((+x||0)*100)/100;
     const br=q("SELECT id,name FROM locations WHERE active=1 AND type='branch' ORDER BY name").map(l=>{
       const s=one("SELECT COUNT(*) n,COALESCE(SUM(total),0) t,COALESCE(SUM(CASE WHEN pay='credit' THEN total ELSE 0 END),0) cr FROM sales WHERE location_id=? AND ts>=? AND ts<? AND total>0",l.id,from,to);
@@ -511,6 +557,27 @@ function make(file){
   function accBalTo(a,end){const m=one("SELECT COALESCE(SUM(CASE WHEN kind='in' THEN amount ELSE 0 END),0) ins,COALESCE(SUM(CASE WHEN kind='out' THEN amount ELSE 0 END),0) outs FROM acc_moves WHERE acc_id=? AND ts<?",a.id,end||'9');return rnd2((+a.opening||0)+(+m.ins||0)-(+m.outs||0))}
   function cashAccFor(locId){let a=locId?one("SELECT * FROM accounts WHERE active=1 AND kind='cash' AND location_id=? ORDER BY rowid LIMIT 1",locId):null;if(!a)a=one("SELECT * FROM accounts WHERE active=1 AND kind='cash' ORDER BY rowid LIMIT 1");return a||null}
   function accPost(o){const id=uid();run('INSERT INTO acc_moves(id,ts,acc_id,kind,amount,ref_kind,ref_id,note,user_id) VALUES(?,?,?,?,?,?,?,?,?)',id,o.ts||now(),o.acc,o.kind,rnd2(o.amount),o.ref_kind||'',o.ref_id||'',o.note||'',o.user||null);return id}
+
+  // ---------- طبقة المزامنة: هوية الفرع وطابور المستندات (محلي فقط) ----------
+  const DPRE={sale:'INV',sale_return:'RET',transfer:'TRF',transfer_recv:'RCV',receipt:'RCV',expense:'EXP',supplier_pay:'SPY',customer_pay:'CPY',supplier_invoice:'SIN',shift_open:'SHF',shift_close:'SHF'};
+  function syncDevice(){let d=(one("SELECT v FROM settings WHERE k='sync.device'")||{}).v;if(!d){d='dev-'+crypto.randomBytes(4).toString('hex');run("INSERT INTO settings(k,v) VALUES('sync.device',?)",d)}return d}
+  function syncBranch(){return (one("SELECT v FROM settings WHERE k='sync.branch'")||{}).v||((q("SELECT id FROM locations WHERE type='branch' AND active=1 ORDER BY id")[0]||{}).id||'')}
+  function docNo(loc,kind){const p=DPRE[kind]||'DOC';const k='doc:'+loc+':'+kind;run('INSERT INTO doc_seq(k,n) VALUES(?,1) ON CONFLICT(k) DO UPDATE SET n=n+1',k);const n=(one('SELECT n FROM doc_seq WHERE k=?',k)||{}).n||1;return loc+'-'+p+'-'+String(n).padStart(6,'0')}
+  function enq(kind,docKey,loc,payload,user,ts){try{
+    const ex=one('SELECT doc_no FROM outbox WHERE doc_kind=? AND doc_key=?',kind,docKey);if(ex)return ex.doc_no;
+    const no=docNo(loc,kind);
+    run('INSERT INTO outbox(id,doc_kind,doc_key,loc,doc_no,ts,user_id,payload,status,tries,created_ts) VALUES(?,?,?,?,?,?,?,?,?,0,?)',uid(),kind,docKey,loc,no,ts||now(),user||null,JSON.stringify(payload),'pending',now());
+    return no}catch(e){console.log('outbox enqueue failed:',kind,e.message);return null}}
+  api.syncState=(u)=>{need(u,'manager');
+    const dev=syncDevice();
+    const br=syncBranch();
+    const counts=q('SELECT doc_kind k,status s,COUNT(*) n FROM outbox GROUP BY 1,2 ORDER BY 1');
+    const us=Object.fromEntries(q('SELECT id,name FROM users').map(r=>[r.id,r.name]));
+    const rows=q('SELECT doc_no,doc_kind,loc,ts,user_id,status,last_error FROM outbox ORDER BY ts DESC LIMIT 60').map(r=>({...r,user:us[r.user_id]||''}));
+    const meta=Object.fromEntries(q('SELECT k,v FROM sync_meta').map(r=>[r.k,r.v]));
+    const pending=counts.filter(c=>c.s==='pending').reduce((a,c)=>a+c.n,0);
+    return{device:dev,branch:br,counts,pending,rows,meta,branches:q("SELECT id,name FROM locations WHERE active=1 AND type='branch' ORDER BY id")}};
+  api.setSyncBranch=(u,{location})=>{need(u,'owner');loc(location);run("INSERT INTO settings(k,v) VALUES('sync.branch',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",location);log(u,'هوية الفرع للمزامنة',location);return{ok:1}};
   api.accounts=(u)=>{need(u,'manager');return q("SELECT * FROM accounts WHERE active=1 ORDER BY kind,name").filter(a=>u.role==='owner'||!a.location_id||a.location_id===u.location_id)
     .map(a=>({id:a.id,name:a.name,kind:a.kind,opening:rnd2(a.opening||0),location_id:a.location_id,balance:accBalTo(a,'9')}))};
   api.saveAccount=(u,{id,name,kind,opening,location})=>tx(()=>{need(u,'owner');name=String(name||'').trim();if(!name)err('اكتب اسم الخزنة');if(!['cash','bank'].includes(kind))err('النوع غلط');
