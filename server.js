@@ -25,7 +25,7 @@ function view(u){const locs=visibleLocs(u);const stock={};
   for(const r of C.q('SELECT location_id l,variant_id v,SUM(qty) s FROM moves GROUP BY 1,2'))if(locs.some(l=>l.id===r.l))stock[r.l+'|'+r.v]=r.s;
   const allLocs=C.q('SELECT id,name,type FROM locations WHERE active=1 ORDER BY type DESC,name');
   return{me:{id:u.id,name:u.name,role:u.role,location:u.location_id,employee_id:u.employee_id||null},locations:locs,allLocations:u.role==='cashier'?[]:allLocs,
-   products:C.q('SELECT id,name,code,category,price,supplier_id,cost FROM products').map(p=>u.role==='cashier'?{...p,cost:undefined}:p),
+   products:C.q('SELECT id,name,code,category,price,supplier_id,cost,unit FROM products').map(p=>u.role==='cashier'?{...p,cost:undefined}:p),
    variants:C.q('SELECT id,product_id productId,size,color,barcode,min_qty minQty FROM variants'),suppliers:C.q('SELECT id,name,kind FROM suppliers'),customers:C.q('SELECT id,name,phone FROM customers WHERE active=1 ORDER BY name'),
    pending:u.role==='cashier'?0:C.incoming(u).filter(t=>t.canRecv).length,pendingDocs:u.role==='cashier'?0:((C.one("SELECT COUNT(*) n FROM outbox WHERE status='pending'")||{}).n||0),stock,settings:Object.fromEntries(C.q('SELECT k,v FROM settings').map(r=>[r.k,r.v])),lic:LIC.status(),
    build:BUILD,publicMode:PUBLIC,nextNo:C.nextInvNo(),promos:C.q("SELECT id,name,pct,from_d,to_d,category FROM promos WHERE active=1"),
