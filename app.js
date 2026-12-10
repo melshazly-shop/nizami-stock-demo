@@ -197,7 +197,7 @@ function printA5(s){const w=window.open('','_blank','width=900,height=700');if(!
    +'<div><span>المدفوع</span><b>'+fmt(s.paid)+' ج.م</b></div>'
    +(s.paid>s.total?'<div><span>الباقي للعميل</span><b>'+fmt(s.paid-s.total)+' ج.م</b></div>':'<div><span>المتبقي</span><b>'+fmt(Math.max(0,s.total-s.paid))+' ج.م</b></div>')
    +'<div class="net"><span>الصافي</span><b>'+fmt(s.total)+' ج.م</b></div>';
-  const css='@page{size:A5;margin:8mm}*{box-sizing:border-box}body{font-family:Tahoma,Arial;color:#111;margin:0;font-size:12px}'
+  const css='@page{size:A5;margin:8mm}*{box-sizing:border-box}body{font-family:Tahoma,Arial;color:#111;margin:0;font-size:12px}@media screen{body{padding:12px}}'
    +'.hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #111;padding-bottom:6px}'
    +'.hd h1{margin:0;font-size:19px}.hd .s{font-size:11px;color:#444;margin-top:2px}.hd .t{text-align:left;font-size:11px;line-height:1.8}'
    +'.meta{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:11px;margin:8px 0}'
