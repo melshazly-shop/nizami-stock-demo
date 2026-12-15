@@ -47,3 +47,9 @@ CREATE TABLE shifts(id TEXT PRIMARY KEY,location_id TEXT,user_id TEXT,opened_at 
 -- سطور فواتير الشراء اليدوية (الفاتورة اليدوية مش بتزود المخزن، دخول المخزن من إذن الاستلام بس)
 CREATE TABLE supplier_inv_lines(id INTEGER PRIMARY KEY AUTOINCREMENT,txn_id TEXT,variant_id TEXT,name TEXT,qty REAL,cost REAL);
 CREATE INDEX sil_txn ON supplier_inv_lines(txn_id);
+
+-- فهارس قوائم الشاشات (بتتعمل بعد كل الجداول)
+CREATE INDEX expenses_ts ON expenses(ts);
+CREATE INDEX expenses_loc_ts ON expenses(location_id,ts);
+CREATE INDEX cust_txn_ts ON cust_txn(ts);
+CREATE INDEX supplier_txn_ts ON supplier_txn(ts);
