@@ -20,6 +20,15 @@ async function push(){if(!HF_REPO||!HF_TOK||pushing||!dirty)return;pushing=true;
 setInterval(push,15000);
 for(const sg of['SIGTERM','SIGINT'])process.on(sg,()=>{Promise.race([push(),new Promise(r=>setTimeout(r,4000))]).then(()=>process.exit())});
 const CASH_OPS=new Set(['sale','saveCustomer']);
+// ---------- backups ----------
+const BKDIR=path.join(DIR,'backups');fs.mkdirSync(BKDIR,{recursive:true});
+const bstamp=d=>{const q=n=>String(n).padStart(2,'0'),x=new Date(d);return x.getFullYear()+'-'+q(x.getMonth()+1)+'-'+q(x.getDate())+'_'+q(x.getHours())+q(x.getMinutes())};
+const bkList=()=>{try{return fs.readdirSync(BKDIR).filter(f=>/^nizami-.*\.db$/.test(f)).map(f=>{const st=fs.statSync(path.join(BKDIR,f));return{name:f,ts:st.mtimeMs,size:st.size}}).sort((a,b)=>b.ts-a.ts)}catch(e){return[]}};
+const bkPrune=()=>{for(const x of bkList().slice(30)){try{fs.unlinkSync(path.join(BKDIR,x.name))}catch(e){}}};
+function bkMake(){const name='nizami-'+bstamp(Date.now())+'.db',dst=path.join(BKDIR,name);try{fs.unlinkSync(dst)}catch(e){}
+  C.db.exec("VACUUM INTO '"+dst.replace(/'/g,"''")+"'");bkPrune();return{name,size:fs.statSync(dst).size,ts:Date.now()}}
+function bkDaily(){const l=bkList();const today=new Date().toDateString();if(!l.length||new Date(l[0].ts).toDateString()!==today){try{bkMake();console.log('daily backup done')}catch(e){console.log('backup fail',e.message)}}}
+setTimeout(bkDaily,5000);setInterval(bkDaily,3600e3);
 const OPS={addLocation:C.addLocation,saveLocation:C.saveLocation,receive:C.receive,sale:C.sale,transfer:C.transfer,receiveTransfer:C.receiveTransfer,writeoff:C.writeoff,countAdjust:C.countAdjust,supplierReturn:C.supplierReturn,saveItem:C.saveItem,stocktake:C.stocktake,importItems:C.importItems,supplierPay:C.supplierPay,saveUser:C.saveUser,saveEmployee:C.saveEmployee,importPunches:C.importPunches,setAttendance:C.setAttendance,addPayItem:C.addPayItem,supplierInvoice:C.supplierInvoice,supplierInvoiceLines:C.supplierInvoiceLines,addSupplier:C.addSupplier,addExpense:C.addExpense,delExpense:C.delExpense,punch:C.punch,syncPunches:C.syncPunches,myPunch:C.myPunch,whoIn:C.whoIn,monthSheet:C.monthSheet,addAdj:C.addAdj,delAdj:C.delAdj,setAttRates:C.setAttRates,setOffDay:C.setOffDay,setShift:C.setShift,attEmps:C.attEmps,supplierReturnBatch:C.supplierReturnBatch,saveCustomer:C.saveCustomer,customerPay:C.customerPay,delCustPay:C.delCustPay,savePromo:C.savePromo,setComm:C.setComm,openShift:C.openShift,closeShift:C.closeShift,saveAccount:C.saveAccount,accMove:C.accMove,accTransfer:C.accTransfer,accDel:C.accDel,syncState:C.syncState,setSyncBranch:C.setSyncBranch};
 function visibleLocs(u){const all=C.q('SELECT id,name,type FROM locations WHERE active=1 ORDER BY type DESC,name');return u.role==='owner'||!u.location_id?all:all.filter(l=>l.id===u.location_id)}
 function view(u){const locs=visibleLocs(u);const stock={};
@@ -27,10 +36,10 @@ function view(u){const locs=visibleLocs(u);const stock={};
   const allLocs=C.q('SELECT id,name,type FROM locations WHERE active=1 ORDER BY type DESC,name');
   return{me:{id:u.id,name:u.name,role:u.role,location:u.location_id,employee_id:u.employee_id||null},locations:locs,allLocations:u.role==='cashier'?[]:allLocs,
    products:C.q('SELECT id,name,code,category,price,supplier_id,cost,unit FROM products').map(p=>u.role==='cashier'?{...p,cost:undefined}:p),
-   variants:C.q('SELECT id,product_id productId,size,color,barcode,min_qty minQty FROM variants'),suppliers:C.q('SELECT id,name,kind FROM suppliers'),customers:C.q('SELECT id,name,phone FROM customers WHERE active=1 ORDER BY name'),
+   variants:C.q('SELECT id,product_id productId,size,color,barcode,min_qty minQty FROM variants'),suppliers:u.role==='cashier'?[]:C.q('SELECT id,name,kind FROM suppliers'),customers:C.q('SELECT id,name,phone FROM customers WHERE active=1 ORDER BY name'),
    pending:u.role==='cashier'?0:C.incoming(u).filter(t=>t.canRecv).length,pendingDocs:u.role==='cashier'?0:((C.one("SELECT COUNT(*) n FROM outbox WHERE status='pending'")||{}).n||0),stock,settings:Object.fromEntries(C.q('SELECT k,v FROM settings').map(r=>[r.k,r.v])),lic:LIC.status(),
    build:BUILD,publicMode:PUBLIC,nextNo:C.nextInvNo(),promos:C.q("SELECT id,name,pct,from_d,to_d,category FROM promos WHERE active=1"),
-   recent:C.q('SELECT s.no,s.ts,s.total,s.location_id loc,u.name user FROM sales s JOIN users u ON u.id=s.user_id ORDER BY s.ts DESC LIMIT 15')}}
+   recent:C.q('SELECT s.no,s.ts,s.total,s.location_id loc,u.name user FROM sales s JOIN users u ON u.id=s.user_id'+(u.role==='cashier'?' WHERE s.location_id='+JSON.stringify(u.location_id||''):'')+' ORDER BY s.ts DESC LIMIT 15')}}
 http.createServer((req,res)=>{
   const send=(c,o)=>{res.writeHead(c,{'content-type':'application/json;charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(o))};
   if(!req.url.startsWith('/api/')){let f=req.url.split('?')[0];if(f==='/')f='/index.html';const p=path.normalize(path.join(PUB,f));
@@ -47,7 +56,22 @@ http.createServer((req,res)=>{
       dirty=true;const u=C.userByToken((req.headers.authorization||'').replace('Bearer ',''));if(!u)return send(401,{error:'سجل دخول من جديد'});
       if(req.url==='/api/data')return send(200,view(u));
       if(req.url==='/api/ask'){if(u.role==='cashier')return send(403,{error:'الصلاحية مش كفاية — الكاشير بيبيع ويرجّع بس'});return send(200,{result:C.ask(u,j||{})});}
-      if(req.url==='/api/op'){if(u.role==='cashier'&&!CASH_OPS.has(String(j.op)))return send(403,{error:'الصلاحية مش كفاية — الكاشير بيبيع ويرجّع بس'});const f=OPS[j.op];if(f){const r=f(u,j.data||{});return send(200,{result:r,data:view(u)})}
+      if(req.url==='/api/op'){if(u.role==='cashier'&&!CASH_OPS.has(String(j.op)))return send(403,{error:'الصلاحية مش كفاية — الكاشير بيبيع ويرجّع بس'});
+        if(j.op==='backupNow'||j.op==='backups'||j.op==='restore'){
+          if(u.role!=='owner')return send(403,{error:'النسخ الاحتياطي لصاحب المحل بس'});
+          if(j.op==='backups')return send(200,{result:{list:bkList().slice(0,10),last:(bkList()[0]||null)}});
+          if(j.op==='backupNow'){const b=bkMake();return send(200,{result:{...b,count:bkList().length,file:Buffer.from(fs.readFileSync(path.join(BKDIR,b.name))).toString('base64')}})}
+          const buf=Buffer.from(String((j.data&&j.data.file)||j.file||''),'base64');
+          if(buf.length<100||buf.subarray(0,16).toString('utf8').replace(/\0/g,'')!=='SQLite format 3')return send(400,{error:'الملف ده مش نسخة احتياطية صحيحة'});
+          const tmp=path.join(DIR,'restore.tmp');fs.writeFileSync(tmp,buf);
+          try{const test=require('./core.js').make(tmp);const okc=(test.one('SELECT COUNT(*) n FROM products')||{}).n;if(!okc)throw new Error('الملف فاضي');test.db.close()}
+          catch(e){try{fs.unlinkSync(tmp)}catch(x){};return send(400,{error:'الملف تالف أو مش نسخة من النظام'})}
+          bkMake();try{fs.copyFileSync(FILE,path.join(BKDIR,'before-restore-'+bstamp(Date.now())+'.db'))}catch(e){}
+          try{C.db.close()}catch(e){}
+          fs.copyFileSync(tmp,FILE);try{fs.unlinkSync(tmp)}catch(e){}
+          send(200,{result:{ok:1}});setTimeout(()=>process.exit(0),400);return;
+        }
+        const f=OPS[j.op];if(f){const r=f(u,j.data||{});return send(200,{result:r,data:view(u)})}
         const Q={shortages:()=>C.shortages(j.data.location),inventory:()=>C.inventory(j.data.location),defects:()=>C.defectsBySupplier(),supBal:()=>C.supplierBalances(u),users:()=>C.listUsers(u),emps:()=>C.listEmployees(u),payroll:()=>C.payroll(u,j.data),payItems:()=>C.payItems(u,j.data),ledger:()=>C.supplierLedger(u,j.data),purchases:()=>C.purchases(u,j.data||{}),purchaseLines:()=>C.purchaseLines(u,j.data||{}),invoiceLines:()=>C.invoiceLines(u,j.data||{}),dupInvoice:()=>C.dupInvoice(u,j.data||{}),incoming:()=>C.incoming(u),transferDiffs:()=>C.transferDiffs(u,j.data||{}),expenses:()=>C.expenses(u,j.data||{}),profit:()=>C.profit(u,j.data||{}),custBal:()=>C.customerBalances(u),priceEdits:()=>C.priceEdits(u),custLedger:()=>C.customerLedger(u,j.data),promos:()=>C.listPromos(u),comms:()=>C.commissions(u,j.data),daySummary:()=>C.daySummary(u,j.data||{}),locations:()=>C.locationsAdmin(u),salesReport:()=>C.salesReport(u,j.data||{}),shiftX:()=>C.shiftX(u,j.data||{}),shifts:()=>C.shifts(u,j.data||{}),curShift:()=>C.currentShift(u,j.data||{}),accounts:()=>C.accounts(u),accJournal:()=>C.accJournal(u,j.data||{}),trialBalance:()=>C.trialBalance(u,j.data||{}),acctRep:()=>C.acctRep(u,j.data||{}),custStatement:()=>C.custStatement(u,j.data||{})};
         if(Q[j.op])return send(200,{result:Q[j.op]()});return send(400,{error:'عملية غير معروفة'})}
       if(req.url==='/api/syncSales'){const out=[];for(const s of j.sales||[]){try{const r=C.sale(u,{...s,off:1});out.push({cuid:s.cuid,ok:1,no:r.no,dup:r.dup?1:0})}catch(e){out.push({cuid:s.cuid,ok:0,error:e.user?e.message:'خطأ'})}}return send(200,{results:out,data:view(u)})}
