@@ -459,7 +459,11 @@ function make(file){
         advance:p.advance,penalty:p.deduct,withdrawal:p.withdrawal,bonus:p.bonus,suggest:sg.amount,suggestDone:sg.done,propReason:sg.reason,net:p.net}})};
   // ---------- customers (آجل) ----------
   api.listCustomers=(u)=>q('SELECT id,name,phone,note,active FROM customers ORDER BY active DESC,name');
+  const nrmPh=v=>{let d=String(v||'').replace(/\D/g,'');if(d.length>10&&d.startsWith('20'))d='0'+d.slice(2);return d};
   api.saveCustomer=(u,{id,name,phone,note,active})=>tx(()=>{name=String(name||'').trim();if(!name)err('اكتب اسم العميل');phone=String(phone||'').trim();
+    const ph=nrmPh(phone);if(!ph)err('اكتب رقم الموبايل');
+    const dup=q('SELECT id,name,phone FROM customers').find(c=>c.id!==id&&nrmPh(c.phone)===ph);
+    if(dup)err('الرقم ده مسجل لعميل تاني: '+dup.name+' — اختاره بدل ما تعمل عميل جديد');
     if(id){const c=one('SELECT * FROM customers WHERE id=?',id);if(!c)err('العميل غير موجود');
       const ac=active==null?c.active:(u.role==='cashier'?c.active:(active?1:0));
       run('UPDATE customers SET name=?,phone=?,note=?,active=? WHERE id=?',name,phone,note||'',ac,id);log(u,'تعديل عميل',name);return{id}}
