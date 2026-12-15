@@ -14,8 +14,8 @@ const R={get:()=>{try{return JSON.parse(localStorage.nrej||'[]')}catch(e){return
 const cache=()=>{try{localStorage.ncache=JSON.stringify(D)}catch(e){}};
 function badg(){const q=Q.get();let b=$('#offb');if(!b){b=document.createElement('div');b.id='offb';b.onclick=()=>trySync();document.body.appendChild(b)}
   if(!ON||q.length){b.className=ON?'':'off';
-    b.textContent=!ON?('🔴 أوفلاين'+(q.length?' — '+q.length+' فاتورة مستنية رفع':''))
-      :(trySync.b?('🟠 بيترفع '+q.length+' فاتورة…'):('🟠 '+q.length+' فاتورة مستنية رفع (اضغط للرفع)'));
+    b.textContent=!ON?('🔴 أوفلاين'+(q.length?' — '+q.length+' فاتورة لسه مارفعتش. متقفلش المتصفح ولا تمسح بياناته':''))
+      :(trySync.b?('🟠 بيترفع '+q.length+' فاتورة…'):('🟠 '+q.length+' فاتورة لسه مارفعتش — اضغط هنا للرفع. متقفلش المتصفح ولا تمسح بياناته'));
     b.style.display='block'}else b.style.display='none';
   const rj=R.get();let c=$('#rejb');if(!c){c=document.createElement('div');c.id='rejb';c.onclick=showRej;document.body.appendChild(c)}
   if(rj.length&&token){c.textContent='⚠ '+rj.length+' فاتورة مرفوضة — محتاجة مراجعة';c.style.display='block'}else c.style.display='none'}
@@ -92,7 +92,27 @@ function login(a){a.innerHTML='<div class="login"><div class="logo">نظامي �
 const VIEWS={};
 VIEWS.set=m=>{const L=D.lic||{},st={demo:'نسخة عرض (مفتوحة)',trial:'تجربة',active:'مفعّل',locked:'مقفول'}[L.state]||(L.state||'—');
   S.lic=L;
-  m.innerHTML=head('الإعدادات')+'<div class="card"><h3 style="margin:0 0 8px">الترخيص</h3><div class="l"><span>الحالة</span><b>'+esc(st)+(L.type==='lifetime'?' — مدى الحياة':'')+'</b></div>'+(L.until?'<div class="l"><span>ينتهي في</span><span>'+dd(new Date(L.until).toISOString())+'</span></div>':'')+(L.daysLeft!=null?'<div class="l"><span>فاضل</span><span>'+L.daysLeft+' يوم</span></div>':'')+(L.state==='demo'?'<p class="mute" style="font-size:13px">دي نسخة العرض، مفتوحة ومش محتاجة كود.</p>':'')+licBox('set','تفعيل / تجديد')+'</div>';licWire()};
+  m.innerHTML=head('الإعدادات')+'<div class="card"><h3 style="margin:0 0 8px">الترخيص</h3><div class="l"><span>الحالة</span><b>'+esc(st)+(L.type==='lifetime'?' — مدى الحياة':'')+'</b></div>'+(L.until?'<div class="l"><span>ينتهي في</span><span>'+dd(new Date(L.until).toISOString())+'</span></div>':'')+(L.daysLeft!=null?'<div class="l"><span>فاضل</span><span>'+L.daysLeft+' يوم</span></div>':'')+(L.state==='demo'?'<p class="mute" style="font-size:13px">دي نسخة العرض، مفتوحة ومش محتاجة كود.</p>':'')+licBox('set','تفعيل / تجديد')+'</div>';licWire();
+  if(isOwner()){setTimeout(()=>{const host=$('#m');if(!host)return;
+    const card=document.createElement('div');card.className='card';card.style.marginTop='10px';
+    card.innerHTML='<h3 style="margin:0 0 8px">النسخة الاحتياطية</h3><div id="bkst" class="mute" style="font-size:13px;margin-bottom:8px">جاري القراءة…</div>'
+      +'<div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn gold" id="bkgo">نسخة احتياطية الآن</button><button class="btn ghost" id="bkrs">استرجاع من ملف</button></div>'
+      +'<p class="mute" style="font-size:12px;margin:8px 0 0">النسخ بتتحفظ تلقائيًا كل يوم في مجلد backups جنب البرنامج، وآخر ٣٠ نسخة بتتحفظ.</p>';
+    host.appendChild(card);
+    const st=$('#bkst');
+    const show=r=>{const l=(r&&r.list)||[];st.innerHTML=l.length?('آخر نسخة: <b>'+esc(new Date(l[0].ts).toLocaleString('ar-EG'))+'</b> — عدد النسخ المحفوظة: '+l.length):'مفيش نسخ محفوظة لسه'};
+    op('backups',{},false).then(show).catch(()=>{st.textContent='محتاج اتصال'});
+    $('#bkgo').onclick=async()=>{try{$('#bkgo').disabled=true;const r=await op('backupNow',{},false);
+      const bin=atob(r.file),arr=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([arr],{type:'application/octet-stream'}));a.download=r.name;document.body.appendChild(a);a.click();a.remove();
+      toast('اتعملت نسخة: '+r.name);op('backups',{},false).then(show)}catch(e){toast(e.message||'فشل',1)}finally{$('#bkgo').disabled=false}};
+    $('#bkrs').onclick=()=>{const inp=document.createElement('input');inp.type='file';inp.accept='.db';
+      inp.onchange=async()=>{const f=inp.files[0];if(!f)return;
+        if(!confirm('الاسترجاع هيستبدل كل البيانات الحالية بالنسخة دي. النسخة الحالية هتتحفظ تلقائيًا قبل الاسترجاع. متأكد؟'))return;
+        try{const b=await f.arrayBuffer();const u8=new Uint8Array(b);let bin='';for(let i=0;i<u8.length;i+=8192)bin+=String.fromCharCode.apply(null,u8.subarray(i,i+8192));
+          await op('restore',{file:btoa(bin)},false);toast('تم الاسترجاع — النظام هيعيد التشغيل');setTimeout(()=>location.reload(),2500)}catch(e){toast(e.message||'فشل الاسترجاع',1)}};
+      inp.click()};
+  },60)}};
 VIEWS.home=m=>{const sc=shortCount();const T=[['pos','◉','البيع'],['punch','◷','الحضور والانصراف'],['ask','؟','اسأل النظام'],['stock','▤','المخزون'],['short','⚠','النواقص',sc?sc+' صنف ناقص':''],['xfer','⇄','تحويل'],['inc','⇩','تحويلات جاية',D.pending?D.pending+' مستني استلام':''],...(R.get().length?[['rej','⚠','فواتير محتاجة مراجعة',R.get().length+' مرفوضة']]:[]),['recv','⬇','استلام بضاعة'],['items','✎','الأصناف'],['count','☑','جرد'],['sup','⌂','حسابات الموردين'],['purch','▦','فواتير الشراء'],['cust','☏','الآجل (عملاء)'],['promo','٪','العروض والعمولات'],['drawer','▤','الخزينة'],['acct','▣','الخزائن والبنوك'],['exp','−','المصروفات'],['acctrep','⚖','الميزان والأرباح'],['sync','⇄','المزامنة',D.pendingDocs?D.pendingDocs+' مستند في الطابور':''],['profit','↗','الأرباح'],['users','☺','المستخدمين'],['branches','⚑','الفروع'],['staff','☻','الموظفين والمرتبات'],['attsheet','☷','كشف الحضور'],['whosin','◎','مين موجود دلوقتي'],['labels','▥','طباعة ملصقات'],['sret','↩','مرتجع للمورد'],['rep','◔','التقارير'],['salesrep','▩','تقرير المبيعات'],['wa','✆','ملخص واتس اب'],['set','⚙','الإعدادات']];
   const mg=isMgr();m.innerHTML=head('أهلاً '+esc(D.me.name))+'<div class="tiles">'+T.filter(t=>mg||CASH_VIEWS.includes(t[0])).filter(t=>isOwner()||!['sup','purch','profit','users','staff','wa','set','acctrep','branches'].includes(t[0])).map(t=>'<div class="tile'+(t[3]?' alert':'')+'" data-v="'+t[0]+'"><span class="ic">'+t[1]+'</span>'+t[2]+(t[3]?'<small>'+t[3]+'</small>':'')+'</div>').join('')+'</div>';
   m.querySelectorAll('[data-v]').forEach(e=>e.onclick=()=>{view=e.dataset.v;render()})};
