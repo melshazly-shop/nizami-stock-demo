@@ -65,6 +65,11 @@ function open(file){
      db.exec(cols.replace(/CREATE TABLE (IF NOT EXISTS )?pay_items/,'CREATE TABLE pay_items').replace("CHECK(kind IN('advance','bonus','penalty'))","CHECK(kind IN('advance','bonus','penalty','withdrawal'))"));
      const cn=db.prepare("PRAGMA table_info(pay_items_old)").all().map(c=>c.name).join(',');
      db.exec("INSERT INTO pay_items("+cn+") SELECT "+cn+" FROM pay_items_old");db.exec("DROP TABLE pay_items_old");db.exec("COMMIT")}catch(e){db.exec("ROLLBACK");throw e}}}
+  try{db.exec('CREATE INDEX IF NOT EXISTS acc_moves_ts ON acc_moves(ts)')}catch(e){}
+  try{db.exec('CREATE INDEX IF NOT EXISTS shifts_opened ON shifts(opened_at)')}catch(e){}
+  try{db.exec('CREATE INDEX IF NOT EXISTS moves_ts ON moves(ts)')}catch(e){}
+  try{db.exec('CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts)')}catch(e){}
+  try{db.exec('CREATE INDEX IF NOT EXISTS pay_items_emp ON pay_items(emp_id,month)')}catch(e){}
   return {db,fresh};
 }
 function make(file){
@@ -73,6 +78,7 @@ function make(file){
   let depth=0;const tx=f=>{if(depth)return f();depth=1;db.exec('BEGIN');try{const r=f();db.exec('COMMIT');depth=0;return r}catch(e){depth=0;try{db.exec('ROLLBACK')}catch(x){}throw e}};
   const next=k=>{run('INSERT INTO seq(k,n) VALUES(?,1) ON CONFLICT(k) DO UPDATE SET n=n+1',k);return one('SELECT n FROM seq WHERE k=?',k).n};
   const log=(u,action,detail)=>run('INSERT INTO audit(ts,user_id,action,detail) VALUES(?,?,?,?)',now(),u&&u.id||null,action,detail||'');
+  const pg=(page,per,def)=>{const P=Math.min(2000,Math.max(1,Math.round(+per||def||50)));const N=Math.max(1,Math.round(+page||1));return{P,N,off:(N-1)*P}};
   const stock=(loc,v)=>{const r=one('SELECT COALESCE(SUM(qty),0) s FROM moves WHERE location_id=? AND variant_id=?',loc,v);return r.s};
   const move=(o)=>run('INSERT INTO moves(ts,location_id,variant_id,qty,kind,doc_type,doc_id,supplier_id,user_id,reason,cost) VALUES(?,?,?,?,?,?,?,?,?,?,?)',o.ts||now(),o.loc,o.v,o.qty,o.kind,o.doc_type||null,o.doc_id||null,o.supplier||null,o.user||null,o.reason||null,o.cost==null?null:o.cost);
   const loc=id=>{const l=one('SELECT * FROM locations WHERE id=? AND active=1',id);if(!l)err('المكان غير موجود');return l};
@@ -267,7 +273,10 @@ function make(file){
   api.supplierBalances=(u)=>{need(u,'owner');return q(`SELECT s.id,s.name,s.kind,
     COALESCE(SUM(CASE WHEN t.kind='invoice' THEN t.amount END),0) invoices,COALESCE(SUM(CASE WHEN t.kind='payment' THEN t.amount END),0) payments,COALESCE(SUM(CASE WHEN t.kind='credit' THEN t.amount END),0) credits
     FROM suppliers s LEFT JOIN supplier_txn t ON t.supplier_id=s.id GROUP BY s.id ORDER BY s.name`).map(r=>({...r,balance:r.invoices-r.payments-r.credits}))};
-  api.supplierLedger=(u,{supplier})=>{need(u,'owner');return q('SELECT t.id,t.ts,t.kind,t.amount,t.ref,t.note,t.method FROM supplier_txn t WHERE supplier_id=? ORDER BY ts DESC LIMIT 300',supplier)};
+  api.supplierLedger=(u,{supplier,page,per})=>{need(u,'owner');const {P,N,off}=pg(page,per,50);
+    const cnt=one('SELECT COUNT(*) n FROM supplier_txn WHERE supplier_id=?',supplier).n||0;
+    const rows=q('SELECT t.id,t.ts,t.kind,t.amount,t.ref,t.note,t.method FROM supplier_txn t WHERE supplier_id=? ORDER BY ts DESC LIMIT ? OFFSET ?',supplier,P,off);
+    return{rows,count:cnt,page:N,per:P}};
   const money=(a)=>{const n=+a;if(!(n>0))err('المبلغ غلط');return Math.round(n*100)/100};
   api.supplierPay=(u,{supplier,amount,method,note,acc})=>tx(()=>{need(u,'owner');if(!one('SELECT 1 x FROM suppliers WHERE id=?',supplier))err('المورد غير موجود');const a=money(amount);
     const A=acc?one('SELECT * FROM accounts WHERE id=? AND active=1',acc):cashAccFor(u.location_id);
@@ -353,12 +362,17 @@ function make(file){
     enq('expense',id,location,{id,ts,loc:location,user:u.id,category,amount:a,note:note||'',acc:A.id,acc_name:A.name},u.id,ts);
     log(u,'مصروف',category+' '+a+' من '+A.name);return{ok:1,acc:A.name}});
   api.delExpense=(u,{id})=>tx(()=>{need(u,'owner');const e=one('SELECT * FROM expenses WHERE id=?',id);if(!e)err('المصروف مش موجود');run('DELETE FROM expenses WHERE id=?',id);log(u,'مسح مصروف',e.category+' '+e.amount);return{ok:1}});
-  api.expenses=(u,{from,to,location})=>{need(u,'manager');const a=[from||'0',to||'9'];let w='ts>=? AND ts<?';if(location){w+=' AND location_id=?';a.push(location)}if(u.role!=='owner'&&u.location_id){w+=' AND location_id=?';a.push(u.location_id)}
-    return q('SELECT e.id,e.ts,e.location_id,e.category,e.amount,e.note,e.acc_id,ac.name acc FROM expenses e LEFT JOIN accounts ac ON ac.id=e.acc_id WHERE '+w.replace(/ts/g,'e.ts').replace(/location_id/g,'e.location_id')+' ORDER BY e.ts DESC LIMIT 300',...a)};
-  api.purchases=(u,{from,to,location})=>{need(u,'owner');const a=[from||'0',to||'9'];let w="t.kind='invoice' AND t.ts>=? AND t.ts<?";if(location){w+=' AND t.location_id=?';a.push(location)}
-    const rows=q('SELECT t.id,t.ts,t.supplier_id,s.name supplier,s.kind skind,t.ref,t.note,t.amount FROM supplier_txn t LEFT JOIN suppliers s ON s.id=t.supplier_id WHERE '+w+' ORDER BY t.ts DESC LIMIT 500',...a);
-    return{rows,total:rows.reduce((x,r)=>x+r.amount,0)}};
-  api.purchaseLines=(u,{no})=>{need(u,'owner');const r=one('SELECT id,no,ts,location_id,supplier_id,note FROM receipts WHERE no=?',+no);if(!r)return{lines:[],total:0};
+  api.expenses=(u,{from,to,location,page,per})=>{need(u,'manager');const a=[from||'0',to||'9'];let w='ts>=? AND ts<?';if(location){w+=' AND location_id=?';a.push(location)}if(u.role!=='owner'&&u.location_id){w+=' AND location_id=?';a.push(u.location_id)}
+    const W=w.replace(/ts/g,'e.ts').replace(/location_id/g,'e.location_id');
+    const {P,N,off}=pg(page,per,50);
+    const agg=one('SELECT COUNT(*) n,COALESCE(SUM(e.amount),0) t FROM expenses e WHERE '+W,...a)||{n:0,t:0};
+    const rows=q('SELECT e.id,e.ts,e.location_id,e.category,e.amount,e.note,e.acc_id,ac.name acc FROM expenses e LEFT JOIN accounts ac ON ac.id=e.acc_id WHERE '+W+' ORDER BY e.ts DESC LIMIT ? OFFSET ?',...a,P,off);
+    return{rows,total:rnd2(agg.t||0),count:agg.n||0,page:N,per:P}};
+  api.purchases=(u,{from,to,location,page,per})=>{need(u,'owner');const a=[from||'0',to||'9'];let w="t.kind='invoice' AND t.ts>=? AND t.ts<?";if(location){w+=' AND t.location_id=?';a.push(location)}
+    const {P,N,off}=pg(page,per,50);
+    const agg=one('SELECT COUNT(*) n,COALESCE(SUM(t.amount),0) s FROM supplier_txn t WHERE '+w,...a)||{n:0,s:0};
+    const rows=q('SELECT t.id,t.ts,t.supplier_id,s.name supplier,s.kind skind,t.ref,t.note,t.amount FROM supplier_txn t LEFT JOIN suppliers s ON s.id=t.supplier_id WHERE '+w+' ORDER BY t.ts DESC LIMIT ? OFFSET ?',...a,P,off);
+    return{rows,total:rnd2(agg.s||0),count:agg.n||0,page:N,per:P}};  api.purchaseLines=(u,{no})=>{need(u,'owner');const r=one('SELECT id,no,ts,location_id,supplier_id,note FROM receipts WHERE no=?',+no);if(!r)return{lines:[],total:0};
     const lines=q("SELECT variant_id vid,SUM(qty) qty,cost FROM moves WHERE doc_type='receipt' AND doc_id=? AND kind IN('receipt','defect_in') GROUP BY variant_id,cost ORDER BY MIN(id)",r.id);
     return{no:r.no,ts:r.ts,lines,total:lines.reduce((a,l)=>a+l.qty*(l.cost||0),0)}};
   api.profit=(u,{from,to,location})=>{need(u,'owner');const a=[from||'0',to||'9'];let lw='';if(location){lw=' AND location_id=?';a.push(location)}
@@ -695,11 +709,14 @@ function make(file){
     const diff=rnd2(D-C);if(Math.abs(diff)>0.004)push('رأس المال وأرصدة افتتاحية',diff<0?-diff:0,diff>0?diff:0);
     return{rows,debit:D,credit:C,balanced:Math.abs(rnd2(D-C))<0.005}};
   api.acctRep=(u,{from,to})=>{need(u,'owner');return{pl:api.profit(u,{from,to}),tb:api.trialBalance(u,{to:to})}};
-  api.custStatement=(u,{customer})=>{need(u,'manager');const c=one('SELECT * FROM customers WHERE id=?',customer);if(!c)err('العميل مش موجود');
-    const rows=q("SELECT t.id,t.ts,t.kind,t.amount,t.ref,t.note,us.name user FROM cust_txn t LEFT JOIN users us ON us.id=t.user_id WHERE t.customer_id=? ORDER BY t.ts,t.id",customer);
-    let bal=0;const out=rows.map(r=>{bal=rnd2(bal+(r.kind==='sale'?r.amount:-r.amount));return{...r,balance:bal}});
-    return{customer:c.name,rows:out,sales:rnd2(rows.filter(r=>r.kind==='sale').reduce((a,r)=>a+r.amount,0)),payments:rnd2(rows.filter(r=>r.kind==='payment').reduce((a,r)=>a+r.amount,0)),balance:rnd2(bal)}};
-  api.ask=(u,j={})=>{
+  api.custStatement=(u,{customer,page,per})=>{need(u,'manager');const c=one('SELECT * FROM customers WHERE id=?',customer);if(!c)err('العميل مش موجود');
+    const {P,N,off}=pg(page,per,50);
+    const cnt=one('SELECT COUNT(*) n FROM cust_txn WHERE customer_id=?',customer).n||0;
+    const agg=one("SELECT COALESCE(SUM(CASE WHEN kind='sale' THEN amount END),0) s,COALESCE(SUM(CASE WHEN kind='payment' THEN amount END),0) p FROM cust_txn WHERE customer_id=?",customer)||{s:0,p:0};
+    const before=one("SELECT COALESCE(SUM(CASE WHEN kind='sale' THEN amount ELSE -amount END),0) b FROM (SELECT kind,amount FROM cust_txn WHERE customer_id=? ORDER BY ts,id LIMIT ? OFFSET 0)",customer,off)||{b:0};
+    const rows=q("SELECT t.id,t.ts,t.kind,t.amount,t.ref,t.note,us.name user FROM cust_txn t LEFT JOIN users us ON us.id=t.user_id WHERE t.customer_id=? ORDER BY t.ts,t.id LIMIT ? OFFSET ?",customer,P,off);
+    let bal=+before.b||0;const out=rows.map(r=>{bal=rnd2(bal+(r.kind==='sale'?r.amount:-r.amount));return{...r,balance:bal}});
+    return{customer:c.name,rows:out,count:cnt,page:N,per:P,sales:rnd2(agg.s||0),payments:rnd2(agg.p||0),balance:rnd2((+agg.s||0)-(+agg.p||0))}};  api.ask=(u,j={})=>{
     const raw=String(j.q||''),t=an(raw),from=j.from||'0',to=j.to||'9';
     const L=u.role==='owner'?null:(u.location_id||null);
     const CL=j.location||u.location_id||((one("SELECT id FROM locations WHERE active=1 ORDER BY type DESC,name LIMIT 1")||{}).id);
