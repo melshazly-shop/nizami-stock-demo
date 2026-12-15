@@ -11,6 +11,12 @@ CREATE TABLE moves(id INTEGER PRIMARY KEY AUTOINCREMENT,ts TEXT,location_id TEXT
 CREATE INDEX mv_loc_var ON moves(location_id,variant_id);
 CREATE TABLE sales(id TEXT PRIMARY KEY,no INT,cuid TEXT UNIQUE,ts TEXT,location_id TEXT,user_id TEXT,total REAL,discount REAL,paid REAL,pay TEXT,ref_sale TEXT,offline INT);
 CREATE TABLE sale_lines(sale_id TEXT,variant_id TEXT,qty INT,price REAL,cost REAL,defect INT DEFAULT 0);
+CREATE INDEX sales_ts ON sales(ts);
+CREATE INDEX sales_loc_ts ON sales(location_id,ts);
+CREATE INDEX sales_user_ts ON sales(user_id,ts);
+CREATE INDEX sales_no ON sales(no);
+CREATE INDEX sales_total ON sales(total);
+CREATE INDEX sale_lines_sale ON sale_lines(sale_id);
 CREATE TABLE transfers(id TEXT PRIMARY KEY,no INT,ts TEXT,from_loc TEXT,to_loc TEXT,status TEXT,user_id TEXT);
 CREATE TABLE audit(id INTEGER PRIMARY KEY AUTOINCREMENT,ts TEXT,user_id TEXT,action TEXT,detail TEXT);
 -- stage 2 (not built yet): supplier_invoices, supplier_payments, cash_journal, expenses
