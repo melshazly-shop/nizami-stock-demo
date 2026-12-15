@@ -182,12 +182,12 @@ function make(file){
   api.defectsBySupplier=()=>q(`SELECT COALESCE(s.name,'بدون مورد') supplier,COUNT(*) moves,SUM(m.qty) qty,SUM(m.qty*COALESCE(m.cost,0)) value FROM moves m LEFT JOIN suppliers s ON s.id=m.supplier_id WHERE m.kind='defect_in' GROUP BY m.supplier_id`);
 
   api.seedDemo=()=>tx(()=>{
-    run("INSERT INTO settings(k,v) VALUES('shop','محل الأناقة') ON CONFLICT(k) DO NOTHING");
-    for(const [id,n,t] of [['w0','المخزن الرئيسي','warehouse'],['b1','الفرع الأول','branch'],['b2','الفرع الثاني','branch']])run('INSERT OR IGNORE INTO locations(id,name,type) VALUES(?,?,?)',id,n,t);
+    run("INSERT INTO settings(k,v) VALUES('shop','محل تجريبي') ON CONFLICT(k) DO NOTHING");
+    for(const [id,n,t] of [['w0','مخزن رئيسي','warehouse'],['b1','فرع ١','branch'],['b2','فرع ٢','branch']])run('INSERT OR IGNORE INTO locations(id,name,type) VALUES(?,?,?)',id,n,t);
     run("UPDATE locations SET off_day=5 WHERE off_day IS NULL");
-    for(const [id,n,r,l] of [['u1','صاحب المحل','owner',null],['u2','مدير فرع 1','manager','b1'],['u3','كاشير 1','cashier','b1']])run('INSERT OR IGNORE INTO users(id,username,name,role,pin_hash,location_id) VALUES(?,?,?,?,?,?)',id,['owner','manager','cashier'][+id[1]-1],n,r,hash('1234'),l);
-    run("INSERT OR IGNORE INTO suppliers(id,name,kind) VALUES('s1','مصنع النيل','factory'),('s2','مكتب الأمل للتوريد','office')");
-    {const EM=[['e1','سلمى أحمد','101','b1','بائعة',3500,'10:00','18:00'],['e2','هدى محمود','102','b1','كاشير',3200,'14:00','22:00'],['e3','نور علي','201','b2','بائعة',3300,'10:00','18:00'],['e4','شيماء فتحي','103','b1','مديرة فرع',5000,'13:00','21:00']];
+    for(const [id,n,r,l] of [['u1','صاحب المحل','owner',null],['u2','مدير ١','manager','b1'],['u3','موظف ١','cashier','b1']])run('INSERT OR IGNORE INTO users(id,username,name,role,pin_hash,location_id) VALUES(?,?,?,?,?,?)',id,['owner','manager','cashier'][+id[1]-1],n,r,hash('1234'),l);
+    run("INSERT OR IGNORE INTO suppliers(id,name,kind) VALUES('s1','مورد ١','factory'),('s2','مورد ٢','office')");
+    {const EM=[['e1','موظف ١','101','b1','بائعة',3500,'10:00','18:00'],['e2','موظف ٢','102','b1','كاشير',3200,'14:00','22:00'],['e3','موظف ٣','201','b2','بائعة',3300,'10:00','18:00'],['e4','موظف ٤','103','b1','مديرة فرع',5000,'13:00','21:00']];
      for(const [id,n,cd,l,j,s,ss,se] of EM)run('INSERT OR IGNORE INTO employees(id,name,code,location_id,job,salary,hire_date,active,shift_start,shift_end,base) VALUES(?,?,?,?,?,?,?,1,?,?,?)',id,n,cd,l,j,s,'2026-01-01',ss,se,s);
      run("UPDATE users SET employee_id='e4' WHERE id='u2' AND employee_id IS NULL");
      run("UPDATE users SET employee_id='e2' WHERE id='u3' AND employee_id IS NULL");
@@ -204,8 +204,8 @@ function make(file){
       run("INSERT OR IGNORE INTO settings(k,v) VALUES('late_rate','2'),('absent_rate','100')")}}
     const d0=Date.now();const T=(n)=>new Date(d0-n*864e5).toISOString();
     run("INSERT INTO supplier_txn(id,ts,supplier_id,kind,amount,ref,note,method) VALUES('d1',?,'s1','invoice',18500,'فاتورة 1021','','') ,('d2',?,'s1','payment',10000,'دفعة','','cash'),('d3',?,'s2','invoice',7200,'فاتورة 88','',''),('d4',?,'s2','payment',2000,'دفعة','','wallet'),('d5',?,'s1','credit',900,'مرتجع','ديفو','')",T(20),T(12),T(9),T(5),T(3));
-    run("INSERT OR IGNORE INTO customers(id,name,phone) VALUES('c1','أم محمد','01011112222'),('c2','مدام سوسن','01033334444'),('c3','أستاذة رانيا','01055556666')");
-    run("INSERT OR IGNORE INTO accounts(id,name,kind,opening,location_id,active,ts) VALUES('ac1','خزنة الفرع الأول','cash',5000,'b1',1,?),('ac2','خزنة الفرع الثاني','cash',3000,'b2',1,?),('ac3','البنك التجاري','bank',20000,NULL,1,?)",now());
+    run("INSERT OR IGNORE INTO customers(id,name,phone) VALUES('c1','عميل ١','01000000001'),('c2','عميل ٢','01000000002'),('c3','عميل ٣','01000000003')");
+    run("INSERT OR IGNORE INTO accounts(id,name,kind,opening,location_id,active,ts) VALUES('ac1','خزنة فرع ١','cash',5000,'b1',1,?),('ac2','خزنة فرع ٢','cash',3000,'b2',1,?),('ac3','بنك ١','bank',20000,NULL,1,?)",now());
     {const x1=uid(),x2=uid();
      run("INSERT OR IGNORE INTO expenses(id,ts,location_id,category,amount,note,user_id,acc_id) VALUES(?,'2026-12-01T09:00:00.000Z','b1','إيجار',2500,'إيجار ديسمبر','u1','ac1')",x1);
      run("INSERT INTO acc_moves(id,ts,acc_id,kind,amount,ref_kind,ref_id,note,user_id) VALUES(?,'2026-12-01T09:00:00.000Z','ac1','out',2500,'expense',?,'إيجار - إيجار ديسمبر','u1')",uid(),x1);
