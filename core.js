@@ -17,6 +17,7 @@ function open(file){
   try{db.exec("ALTER TABLE transfers ADD COLUMN recv_ts TEXT")}catch(e){}
   try{db.exec("ALTER TABLE products ADD COLUMN code TEXT")}catch(e){}
   try{db.exec("ALTER TABLE products ADD COLUMN unit TEXT")}catch(e){}
+  try{db.exec("ALTER TABLE products ADD COLUMN archived INTEGER DEFAULT 0")}catch(e){}
   // nz-48: صنف واحد لكل كود — دمج نسخ المقاس/اللون في نسخة واحدة مع الحفاظ على كل الحركات والأرقام
   try{
     const vtabs=db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name).filter(n=>{try{return db.prepare("PRAGMA table_info("+n+")").all().some(c=>c.name==='variant_id')}catch(e){return false}});
@@ -111,7 +112,8 @@ function make(file){
     for(const it of items){const v=variant(it.variantId),p=one('SELECT * FROM products WHERE id=?',v.product_id);const qn=+it.qty;if(!qn)continue;
       const price=it.price!=null?+it.price:p.price;
       if(qn>0){const _pr=api.promoFor(v.id,date||now()),_exp=_pr?_pr.price:p.price;
-        if(Math.abs(price-_exp)>1e-9){if(u.role==='cashier')err('تعديل السعر للمدير أو صاحب المحل بس');edits.push({n:p.name+' '+v.size+(v.color?' / '+v.color:''),from:_exp,to:price})}}
+        if((one('SELECT archived a FROM products WHERE id=?',p.id)||{}).a)err('الصنف ده مؤرشف — مش متاح للبيع');
+      if(Math.abs(price-_exp)>1e-9){if(u.role==='cashier')err('تعديل السعر للمدير أو صاحب المحل بس');edits.push({n:p.name+' '+v.size+(v.color?' / '+v.color:''),from:_exp,to:price})}}
       if(qn>0){cum[v.id]=(cum[v.id]||0)+qn;if(cum[v.id]>stock(location,v.id)&&!off){const here=stock(location,v.id);const oth=here<=0?q('SELECT l.name FROM locations l WHERE l.active=1 AND l.id<>? AND (SELECT COALESCE(SUM(m.qty),0) FROM moves m WHERE m.location_id=l.id AND m.variant_id=?)>0',location,v.id).map(l=>l.name):[];err(here<=0&&oth.length?('الصنف ده مش متاح في «'+loc(location).name+'». موجود في: '+oth.join('، ')+'. غيّر الفرع من فوق'):('الكمية غير متاحة: '+p.name+' '+v.size+' '+v.color))}}
       sub+=price*qn;lines.push({v,p,qn,price,defect:it.defect?1:0})}
     const disc=Math.min(Math.max(+discount||0,0),Math.max(sub,0));
@@ -219,6 +221,15 @@ function make(file){
     let bc=100000;for(const [n,c,cost,price,sup,unit,code] of demo){const pid=uid();run('INSERT INTO products(id,name,code,category,cost,price,supplier_id,unit) VALUES(?,?,?,?,?,?,?,?)',pid,n,code,c,cost,price,sup,unit);
       const vid=uid();run("INSERT INTO variants(id,product_id,size,color,barcode,min_qty) VALUES(?,?,'','',?,2)",vid,pid,String(++bc));
       move({loc:'w0',v:vid,qty:20,kind:'opening',supplier:sup,cost});move({loc:'b1',v:vid,qty:5,kind:'opening',cost});move({loc:'b2',v:vid,qty:3,kind:'opening',cost})}});
+  api.archiveItem=(u,{id,archived,confirm})=>tx(()=>{if(u.role==='cashier')err('الصلاحية مش كفاية');
+    const p=one('SELECT id,name FROM products WHERE id=?',id);if(!p)err('الصنف مش موجود');
+    const on=archived?1:0;
+    if(!on&&u.role!=='owner')err('إرجاع الصنف المؤرشف لصاحب المحل بس',null);
+    if(on){const mv=(one('SELECT COUNT(*) n FROM moves m JOIN variants v ON v.id=m.variant_id WHERE v.product_id=?',id)||{}).n||0;
+      const bal=(one('SELECT COALESCE(SUM(m.qty),0) s FROM moves m JOIN variants v ON v.id=m.variant_id WHERE v.product_id=?',id)||{}).s||0;
+      if((mv||bal)&&!confirm)return{needConfirm:1,moves:mv,stock:bal,name:p.name}}
+    run('UPDATE products SET archived=? WHERE id=?',on,id);log(u,on?'أرشفة صنف':'إرجاع صنف',p.name);return{ok:1,archived:on}});
+  api.archivedItems=(u)=>{need(u,'manager');return q('SELECT id,name,code,price,unit FROM products WHERE archived=1 ORDER BY name')};
   api.saveItem=(u,{id,name,code,unit,category,price,cost,supplier_id,barcode,min_qty})=>tx(()=>{need(u,'manager');name=String(name||'').trim();code=String(code||'').trim();if(!name)err('اكتب اسم الصنف');price=+price;if(!(price>=0))err('السعر غلط');
     const sup=supplier_id||null,un=String(unit||'').trim();let pid=id;
     if(pid){if(!one('SELECT 1 x FROM products WHERE id=?',pid))err('الصنف غير موجود');run('UPDATE products SET name=?,code=?,category=?,price=?,cost=?,supplier_id=?,unit=? WHERE id=?',name,code,category||'',price,+cost||0,sup,un,pid)}
