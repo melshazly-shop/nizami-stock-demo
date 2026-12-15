@@ -35,6 +35,7 @@ addEventListener('online',()=>{ON=true;badg();trySync();try{syncPunches(1)}catch
 // ---------- helpers ----------
 let V={},P={};const idx=()=>{V={};P={};D.products.forEach(p=>P[p.id]=p);D.variants.forEach(v=>V[v.id]=v)};
 const stock=(l,v)=>D.stock[l+'|'+v]||0,vname=id=>{const v=V[id];return v?P[v.productId].name:'؟'};
+const normPhone=v=>{let d=String(v||'').replace(/\D/g,'');if(d.length>10&&d.startsWith('20'))d='0'+d.slice(2);return d};
 const isMgr=()=>D.me.role!=='cashier',isOwner=()=>D.me.role==='owner';
 const CASH_VIEWS=['home','pos'],canView=v=>isMgr()||CASH_VIEWS.includes(v);
 const myLoc=()=>{if(!LOC){try{const x=localStorage.nzloc;if(x&&D.locations.some(l=>l.id===x))LOC=x}catch(e){}}return LOC||D.me.location||D.locations.find(l=>l.type==='branch').id};const _unused=()=>D.locations.find(l=>l.type==='branch').id;
@@ -220,8 +221,14 @@ function printA5(s){const w=window.open('','_blank','width=900,height=700');if(!
    +'<script>setTimeout(function(){print()},250)<\/script></body></html>');w.document.close()}
 // ---------- customers (آجل) ----------
 function custModal(x,cb){if(typeof x==='function'){cb=x;x=null}x=x||{name:'',phone:'',note:''};
-  modal('<h3>'+(x.id?'تعديل عميل':'عميل جديد')+'</h3><div class="f"><label>الاسم</label><input id="cn" value="'+esc(x.name)+'"></div><div class="f" style="margin-top:8px"><label>التليفون</label><input id="cp" inputmode="tel" value="'+esc(x.phone||'')+'"></div><div class="f" style="margin-top:8px"><label>ملاحظة</label><input id="ct" value="'+esc(x.note||'')+'"></div><div class="row" style="margin-top:12px"><button class="btn gold" id="ok">حفظ</button><button class="btn ghost" id="no">إلغاء</button></div>');$('#no').onclick=closeModal;
-  $('#ok').onclick=async()=>{try{const r=await op('saveCustomer',{id:x.id,name:$('#cn').value,phone:$('#cp').value,note:$('#ct').value},false);closeModal();toast('تم الحفظ');cb&&cb(r)}catch(e){toast(e.message||'محتاج اتصال',1)}}}
+  modal('<h3>'+(x.id?'تعديل عميل':'عميل جديد')+'</h3><div class="f"><label>الاسم</label><input id="cn" value="'+esc(x.name)+'"></div><div class="f" style="margin-top:8px"><label>التليفون (مطلوب)</label><input id="cp" inputmode="tel" placeholder="01xxxxxxxxx" value="'+esc(x.phone||'')+'"></div><div class="f" style="margin-top:8px"><label>ملاحظة</label><input id="ct" value="'+esc(x.note||'')+'"></div><div class="row" style="margin-top:12px"><button class="btn gold" id="ok">حفظ</button><button class="btn ghost" id="no">إلغاء</button></div>');$('#no').onclick=closeModal;
+  $('#ok').onclick=async()=>{const ph=normPhone($('#cp').value);
+    if(!ph){toast('اكتب رقم الموبايل',1);$('#cp').focus();return}
+    const dup=(D.customers||[]).find(c=>c.id!==x.id&&normPhone(c.phone)===ph);
+    if(dup){modal('<h3>الرقم ده مسجل قبل كده</h3><p style="font-size:16px;line-height:1.7">الرقم <b class="num">'+esc(dup.phone||ph)+'</b> مسجل باسم <b>'+esc(dup.name)+'</b>. تحب تختار العميل ده بدل ما تعمل واحد جديد؟</p><div class="row" style="margin-top:12px"><button class="btn gold" id="use">استخدم العميل ده</button><button class="btn ghost" id="back">رجوع</button></div>');
+      $('#back').onclick=()=>custModal(x,cb);
+      $('#use').onclick=()=>{closeModal();toast('اتختار '+dup.name);cb&&cb({id:dup.id,name:dup.name,phone:dup.phone})};return}
+    try{const r=await op('saveCustomer',{id:x.id,name:$('#cn').value,phone:ph,note:$('#ct').value},false);closeModal();toast('تم الحفظ');cb&&cb(r)}catch(e){toast(e.message||'محتاج اتصال',1)}}}
 function custPayModal(id,name,cb){modal('<h3>دفعة من: '+esc(name)+'</h3><div class="f"><label>المبلغ</label><input id="pa" type="number" inputmode="decimal"></div><div class="f" style="margin-top:8px"><label>الطريقة</label><select id="pm"><option value="cash">كاش</option><option value="wallet">محفظة</option><option value="instapay">إنستا باي</option></select></div><div class="f" style="margin-top:8px"><label>ملاحظة</label><input id="pn"></div><div class="row" style="margin-top:12px"><button class="btn gold" id="ok">حفظ</button><button class="btn ghost" id="no">إلغاء</button></div>');$('#no').onclick=closeModal;
   $('#ok').onclick=async()=>{try{await op('customerPay',{customer:id,amount:$('#pa').value,method:$('#pm').value,note:$('#pn').value},false);closeModal();toast('تم الحفظ');cb&&cb()}catch(e){toast(e.message||'محتاج اتصال',1)}}}
 function custView(id,name){const m=$('#m');m.innerHTML=head('كشف حساب: '+esc(name),'<button class="btn gold" id="py2">+ دفعة</button> <button class="btn ghost" id="bk">رجوع</button>')+'<div class="card tw" id="tb">جاري التحميل…</div>';
