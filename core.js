@@ -279,6 +279,27 @@ function make(file){
   api.dupInvoice=(u,{supplier,amount,days})=>{need(u,'manager');const a=+amount||0;if(!supplier||!(a>0))return null;
     const since=new Date(Date.now()-(+days||7)*864e5).toISOString();
     return one("SELECT id,ts,ref,amount FROM supplier_txn WHERE supplier_id=? AND kind='invoice' AND ts>=? AND ABS(amount-?)<0.01 ORDER BY ts DESC LIMIT 1",supplier,since,a)||null};
+  api.invoiceLog=(u,{from,to,loc,user,pay,kind,qtext,limit})=>{need(u,'manager');
+    let w="1=1";const a=[];
+    if(from){w+=' AND s.ts>=?';a.push(String(from))}
+    if(to){w+=' AND s.ts<=?';a.push(String(to))}
+    if(loc){w+=' AND s.location_id=?';a.push(loc)}
+    if(user){w+=' AND s.user_id=?';a.push(user)}
+    if(pay){w+=' AND s.pay=?';a.push(pay)}
+    if(kind==='ret')w+=' AND s.total<0';else if(kind==='sale')w+=' AND s.total>=0';
+    if(qtext){w+=' AND CAST(s.no AS TEXT) LIKE ?';a.push('%'+String(qtext).trim()+'%')}
+    const rows=q(`SELECT s.id,s.no,s.ts,s.total,s.discount,s.paid,s.pay,s.offline,s.location_id loc,s.user_id uid,us.name user,
+      (SELECT COUNT(*) FROM sale_lines l WHERE l.sale_id=s.id) items,
+      (SELECT COALESCE(SUM(l.qty),0) FROM sale_lines l WHERE l.sale_id=s.id) qty
+      FROM sales s LEFT JOIN users us ON us.id=s.user_id WHERE ${w} ORDER BY s.ts DESC LIMIT ?`,...a,Math.min(500,+(limit||200)));
+    const names={};for(const r of q('SELECT id,name FROM locations'))names[r.id]=r.name;
+    return rows.map(r=>({...r,locName:names[r.loc]||r.loc,status:r.total<0?'return':(r.offline?'offline':'normal')}))};
+  api.invoiceDetail=(u,{id})=>{need(u,'manager');
+    const s=one('SELECT s.*,us.name user FROM sales s LEFT JOIN users us ON us.id=s.user_id WHERE s.id=?',id);if(!s)err('الفاتورة مش موجودة');
+    const loc=one('SELECT name FROM locations WHERE id=?',s.location_id);
+    const lines=q(`SELECT l.variant_id vid,l.qty,l.price,l.cost,l.defect,p.name,p.code,p.unit,v.barcode FROM sale_lines l
+      LEFT JOIN variants v ON v.id=l.variant_id LEFT JOIN products p ON p.id=v.product_id WHERE l.sale_id=?`,id);
+    return{no:s.no,ts:s.ts,total:s.total,discount:s.discount,paid:s.paid,pay:s.pay,offline:s.offline,user:s.user,loc:loc?loc.name:s.location_id,lines}};
   api.invoiceLines=(u,{id})=>{need(u,'owner');const t=one("SELECT id,ts,ref,note,amount,supplier_id FROM supplier_txn WHERE id=? AND kind='invoice'",id);if(!t)return{lines:[],total:0};
     return{id:t.id,ts:t.ts,ref:t.ref,note:t.note,total:t.amount,lines:q('SELECT variant_id vid,name,qty,cost FROM supplier_inv_lines WHERE txn_id=? ORDER BY id',id)}};
   api.addSupplier=(u,{name,kind,phone})=>tx(()=>{need(u,'owner');name=String(name||'').trim();if(!name)err('اكتب اسم المورد');if(one('SELECT 1 x FROM suppliers WHERE name=?',name))err('المورد موجود');const id=uid();run('INSERT INTO suppliers(id,name,kind,phone) VALUES(?,?,?,?)',id,name,kind||'factory',phone||'');return{id}});
