@@ -114,7 +114,8 @@ VIEWS.invlog=m=>{S.il=S.il||{from:'',to:'',loc:'',user:'',pay:'',kind:'',q:'',tf
     if(rg){const a=+rg[1],b=+rg[2];return{min:Math.min(a,b),max:Math.max(a,b)}}
     if(!/^-?\d+(?:\.\d+)?$/.test(s))return{bad:1};
     const n=+s;return{min:n-0.005,max:n+0.005}};
-  const draw=async()=>{try{
+  let seq=0;
+  const draw=async()=>{const my=++seq;try{
     const am=amtParse(f.amt);
     if(am.bad){$('#iltb').innerHTML='<p class="mute">صيغة المبلغ مش مفهومة. اكتب رقم زي 250، أو من-لحد زي 200-300.</p>';return}
     const tfm=toMin(f.tf),tto=toMin(f.tto);
@@ -124,6 +125,7 @@ VIEWS.invlog=m=>{S.il=S.il||{from:'',to:'',loc:'',user:'',pay:'',kind:'',q:'',tf
       tFrom:tfm==null?'':tfm,tTo:tto==null?'':tto,tz:-new Date().getTimezoneOffset(),
       totMin:am.min==null?'':am.min,totMax:am.max==null?'':am.max,
       loc:f.loc,user:f.user,pay:f.pay,kind:f.kind,q:f.q,limit:300},false);
+    if(my!==seq)return;
     S.ilr=r;
     const sum=r.reduce((t,x)=>t+(+x.total||0),0);
     const bar=r.length?('<p style="font-size:13px;margin:0 0 8px">عدد الفواتير: <b>'+r.length+'</b> · إجمالي المبالغ: <b class="num">'+fmt(sum)+'</b> ج.م'+(r.length>=300?' <span class="mute">(النتائج مقطوعة عند ٣٠٠ — ضيّق البحث)</span>':'')+'</p>'):'';
@@ -131,7 +133,7 @@ VIEWS.invlog=m=>{S.il=S.il||{from:'',to:'',loc:'',user:'',pay:'',kind:'',q:'',tf
       +r.map(x=>'<tr data-il="'+x.id+'" style="cursor:pointer"><td class="num">'+x.no+'</td><td>'+dd(x.ts)+'</td><td class="num">'+tt(x.ts)+'</td><td>'+esc(x.locName||'')+'</td><td>'+esc(x.user||'')+'</td><td class="num">'+x.items+'</td><td class="num">'+fmt(x.total)+'</td><td>'+(({cash:'كاش',wallet:'محفظة',instapay:'إنستا باي',credit:'آجل'})[x.pay]||x.pay||'')+'</td><td>'+({return:'<span class="tag r">مرتجعة</span>',offline:'<span class="tag y">أوفلاين اترفعت</span>'}[x.status]||'<span class="tag">عادية</span>')+'</td></tr>').join('')+'</table>'
       :'<p class="mute">مفيش فواتير بالمواصفات دي.</p>');
     $('#iltb').querySelectorAll('[data-il]').forEach(tr=>tr.onclick=()=>invDetail(tr.dataset.il));
-  }catch(e){$('#iltb').textContent=e.message||'محتاج اتصال'}};
+  }catch(e){if(my!==seq)return;$('#iltb').textContent=e.message||'محتاج اتصال'}};
   const wire=()=>{f.from=$('#ilf').value;f.to=$('#ilt').value;f.tf=$('#iltf').value;f.tto=$('#iltto').value;f.loc=$('#ill').value;f.user=$('#ilu').value;f.pay=$('#ilp').value;f.kind=$('#ilk').value;f.q=$('#ilq').value;f.amt=$('#ila').value;draw()};
   ['#ilf','#ilt','#iltf','#iltto','#ill','#ilu','#ilp','#ilk'].forEach(s2=>$(s2).onchange=wire);
   ['#ilq','#ila'].forEach(s2=>$(s2).onkeydown=e=>{if(e.key==='Enter')wire()});
