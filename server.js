@@ -40,7 +40,7 @@ function view(u){const locs=visibleLocs(u);const stock={};
    pending:u.role==='cashier'?0:C.incoming(u).filter(t=>t.canRecv).length,pendingDocs:u.role==='cashier'?0:((C.one("SELECT COUNT(*) n FROM outbox WHERE status='pending'")||{}).n||0),stock,settings:Object.fromEntries(C.q('SELECT k,v FROM settings').map(r=>[r.k,r.v])),lic:LIC.status(),
    users:u.role==='cashier'?undefined:C.q('SELECT id,name,role FROM users WHERE active=1 ORDER BY name'),
    build:BUILD,publicMode:PUBLIC,nextNo:C.nextInvNo(),promos:C.q("SELECT id,name,pct,from_d,to_d,category FROM promos WHERE active=1"),
-   recent:C.q('SELECT s.no,s.ts,s.total,s.location_id loc,u.name user FROM sales s JOIN users u ON u.id=s.user_id'+(u.role==='cashier'?' WHERE s.location_id='+JSON.stringify(u.location_id||''):'')+' ORDER BY s.ts DESC LIMIT 15')}}
+   recent:u.role==='cashier'?C.q('SELECT s.no,s.ts,s.total,s.location_id loc,u.name user FROM sales s JOIN users u ON u.id=s.user_id WHERE s.location_id=? ORDER BY s.ts DESC LIMIT 15',u.location_id||''):C.q('SELECT s.no,s.ts,s.total,s.location_id loc,u.name user FROM sales s JOIN users u ON u.id=s.user_id ORDER BY s.ts DESC LIMIT 15')}}
 http.createServer((req,res)=>{
   const send=(c,o)=>{res.writeHead(c,{'content-type':'application/json;charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(o))};
   if(!req.url.startsWith('/api/')){let f=req.url.split('?')[0];if(f==='/')f='/index.html';const p=path.normalize(path.join(PUB,f));
