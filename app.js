@@ -36,6 +36,7 @@ addEventListener('online',()=>{ON=true;badg();trySync();try{syncPunches(1)}catch
 let V={},P={};const idx=()=>{V={};P={};D.products.forEach(p=>P[p.id]=p);D.variants.forEach(v=>V[v.id]=v)};
 const stock=(l,v)=>D.stock[l+'|'+v]||0,vname=id=>{const v=V[id];return v?P[v.productId].name:'؟'};
 const isMgr=()=>D.me.role!=='cashier',isOwner=()=>D.me.role==='owner';
+const CASH_VIEWS=['pos'],canView=v=>isMgr()||CASH_VIEWS.includes(v);
 const myLoc=()=>{if(!LOC){try{const x=localStorage.nzloc;if(x&&D.locations.some(l=>l.id===x))LOC=x}catch(e){}}return LOC||D.me.location||D.locations.find(l=>l.type==='branch').id};const _unused=()=>D.locations.find(l=>l.type==='branch').id;
 const lname=id=>((D.allLocations.length?D.allLocations:D.locations).find(l=>l.id===id)||{}).name||'';
 function locSel(id,all){const L=all&&D.allLocations.length?D.allLocations:D.locations;return L.length>1?'<select id="'+id+'">'+L.map(l=>'<option value="'+l.id+'"'+(l.id===myLoc()?' selected':'')+'>'+esc(l.name)+'</option>').join('')+'</select>':''}
@@ -67,7 +68,7 @@ async function boot(){const sv=localStorage.ncache;
   else if(sv&&false){}
   if(verCheck())return;badg();render();trySync();
   try{if('serviceWorker' in navigator)navigator.serviceWorker.getRegistration().then(r=>{if(r)r.update().catch(()=>{})}).catch(()=>{})}catch(e){}}
-function render(){try{sessionStorage.nzview=view}catch(e){}const a=$('#app');if(S.locked){lockScreen(a);return}if(!D){login(a);return}idx();
+function render(){try{sessionStorage.nzview=view}catch(e){}const a=$('#app');if(S.locked){lockScreen(a);return}if(!D){login(a);return}if(!canView(view))view='pos';idx();
   const short=D.me.role==='cashier'?0:shortCount();
   a.innerHTML='<div class="top">'+(view!=='home'?'<button class="back" id="bk">›</button>':'')+'<span class="brand" id="br">نظامي ستوك</span><span class="sp"></span>'+(D.locations.length>1?'<select id="gl">'+D.locations.map(l=>'<option value="'+l.id+'"'+(l.id===myLoc()?' selected':'')+'>'+esc(l.name)+'</option>').join('')+'</select>':'<span class="u">'+esc(lname(myLoc()))+'</span>')+'<span class="u">'+esc(D.me.name)+'</span><button class="btn sm ghost" id="lo">خروج</button></div><main id="m"></main>';
   $('#br').onclick=()=>{view='home';render()};if($('#bk'))$('#bk').onclick=()=>{view='home';render()};
@@ -92,7 +93,7 @@ VIEWS.set=m=>{const L=D.lic||{},st={demo:'نسخة عرض (مفتوحة)',trial:
   S.lic=L;
   m.innerHTML=head('الإعدادات')+'<div class="card"><h3 style="margin:0 0 8px">الترخيص</h3><div class="l"><span>الحالة</span><b>'+esc(st)+(L.type==='lifetime'?' — مدى الحياة':'')+'</b></div>'+(L.until?'<div class="l"><span>ينتهي في</span><span>'+dd(new Date(L.until).toISOString())+'</span></div>':'')+(L.daysLeft!=null?'<div class="l"><span>فاضل</span><span>'+L.daysLeft+' يوم</span></div>':'')+(L.state==='demo'?'<p class="mute" style="font-size:13px">دي نسخة العرض، مفتوحة ومش محتاجة كود.</p>':'')+licBox('set','تفعيل / تجديد')+'</div>';licWire()};
 VIEWS.home=m=>{const sc=shortCount();const T=[['pos','◉','البيع'],['punch','◷','الحضور والانصراف'],['ask','؟','اسأل النظام'],['stock','▤','المخزون'],['short','⚠','النواقص',sc?sc+' صنف ناقص':''],['xfer','⇄','تحويل'],['inc','⇩','تحويلات جاية',D.pending?D.pending+' مستني استلام':''],...(R.get().length?[['rej','⚠','فواتير محتاجة مراجعة',R.get().length+' مرفوضة']]:[]),['recv','⬇','استلام بضاعة'],['items','✎','الأصناف'],['count','☑','جرد'],['sup','⌂','حسابات الموردين'],['purch','▦','فواتير الشراء'],['cust','☏','الآجل (عملاء)'],['promo','٪','العروض والعمولات'],['drawer','▤','الخزينة'],['acct','▣','الخزائن والبنوك'],['exp','−','المصروفات'],['acctrep','⚖','الميزان والأرباح'],['sync','⇄','المزامنة',D.pendingDocs?D.pendingDocs+' مستند في الطابور':''],['profit','↗','الأرباح'],['users','☺','المستخدمين'],['branches','⚑','الفروع'],['staff','☻','الموظفين والمرتبات'],['attsheet','☷','كشف الحضور'],['whosin','◎','مين موجود دلوقتي'],['labels','▥','طباعة ملصقات'],['sret','↩','مرتجع للمورد'],['rep','◔','التقارير'],['salesrep','▩','تقرير المبيعات'],['wa','✆','ملخص واتس اب'],['set','⚙','الإعدادات']];
-  const mg=isMgr();m.innerHTML=head('أهلاً '+esc(D.me.name))+'<div class="tiles">'+T.filter(t=>mg||['pos','punch','stock','ask'].includes(t[0])).filter(t=>isOwner()||!['sup','purch','profit','users','staff','wa','set','acctrep','branches'].includes(t[0])).map(t=>'<div class="tile'+(t[3]?' alert':'')+'" data-v="'+t[0]+'"><span class="ic">'+t[1]+'</span>'+t[2]+(t[3]?'<small>'+t[3]+'</small>':'')+'</div>').join('')+'</div>';
+  const mg=isMgr();m.innerHTML=head('أهلاً '+esc(D.me.name))+'<div class="tiles">'+T.filter(t=>mg||CASH_VIEWS.includes(t[0])).filter(t=>isOwner()||!['sup','purch','profit','users','staff','wa','set','acctrep','branches'].includes(t[0])).map(t=>'<div class="tile'+(t[3]?' alert':'')+'" data-v="'+t[0]+'"><span class="ic">'+t[1]+'</span>'+t[2]+(t[3]?'<small>'+t[3]+'</small>':'')+'</div>').join('')+'</div>';
   m.querySelectorAll('[data-v]').forEach(e=>e.onclick=()=>{view=e.dataset.v;render()})};
 // ---------- POS ----------
 const PAYS=[['cash','كاش'],['wallet','محفظة'],['instapay','إنستا باي'],['credit','آجل']];
@@ -101,7 +102,7 @@ VIEWS.pos=m=>{if(!S.cart){try{S.cart=JSON.parse(sessionStorage.nzcart||'[]').fil
   const custs=D.customers||[];
   const custOpts='<option value="">عميل نقدي</option>'+custs.map(c=>'<option value="'+c.id+'"'+(S.cust===c.id?' selected':'')+'>'+esc(c.name)+(c.phone?' · '+esc(c.phone):'')+'</option>').join('');
   const nowIso=new Date().toISOString();
-  m.innerHTML=head(S.ret?'مرتجع / استبدال':'البيع','<label class="fix row" style="gap:6px"><input type="checkbox" id="rt" style="width:auto"'+(S.ret?' checked':'')+'> وضع المرتجع</label> <button class="btn ghost" id="dr" style="padding:8px 14px">▤ الدرج</button>')
+  m.innerHTML=head(S.ret?'مرتجع / استبدال':'البيع','<label class="fix row" style="gap:6px"><input type="checkbox" id="rt" style="width:auto"'+(S.ret?' checked':'')+'> وضع المرتجع</label>'+(isMgr()?' <button class="btn ghost" id="dr" style="padding:8px 14px">▤ الدرج</button>':''))
    +'<div class="card">'
    +'<div class="ivh">'
      +'<div class="fld"><label>رقم الفاتورة</label><b class="num">'+esc(D.nextNo||'تلقائي')+'</b></div>'
@@ -111,7 +112,7 @@ VIEWS.pos=m=>{if(!S.cart){try{S.cart=JSON.parse(sessionStorage.nzcart||'[]').fil
    +'</div>'
    +'<div class="ivadd"><button class="btn" id="ab">إضافة بالباركود</button><button class="btn gold" id="ac">إضافة بالكود</button><button class="btn ghost" id="an"'+(isMgr()?'':' disabled title="للمدير أو صاحب المحل"')+'>إضافة صنف جديد</button></div>'
    +'<div id="pk"></div>'
-   +'<div class="mute hk" style="font-size:12px;margin:6px 0">F1 مسح · F2 خصم · F3 المدفوع · F4 حفظ وطباعة · F5 تحديث · F6 مرتجع · F7 الدرج · F8 رجوع</div>'
+   +'<div class="mute hk" style="font-size:12px;margin:6px 0">F1 مسح · F2 خصم · F3 المدفوع · F4 حفظ وطباعة · F5 تحديث · F6 مرتجع · '+(isMgr()?'F7 الدرج · ':'')+'F8 رجوع</div>'
    +'<div class="ivwrap"><div class="tw ivt" id="cart"></div><div class="ivtot">'
      +'<div class="tr"><label>الخصم</label><span class="amt"><input id="ds" type="number" inputmode="decimal" value="'+(S.disc||'')+'"><i class="u">ج.م</i></span></div>'
      +'<div class="tr"><label>إجمالي النسبة</label><span class="pct"><input id="pc" type="number" inputmode="decimal" value=""><i>%</i></span></div>'
@@ -125,7 +126,7 @@ VIEWS.pos=m=>{if(!S.cart){try{S.cart=JSON.parse(sessionStorage.nzcart||'[]').fil
    +'</div></div>'
    +'<div class="row" style="margin-top:12px"><button class="btn gold big" id="fin" disabled>تم</button></div>'
    +'</div>';
-  $('#rt').onchange=e=>{S.ret=e.target.checked;render()};$('#dr').onclick=()=>drawerModal(myLoc(),()=>draw());
+  $('#rt').onchange=e=>{S.ret=e.target.checked;render()};if($('#dr'))$('#dr').onclick=()=>drawerModal(myLoc(),()=>draw());
   $('#cu').onchange=e=>S.cust=e.target.value;
   $('#nc').onclick=()=>custModal(null,c=>{S.cust=c&&c.id;render()});
   picker('pk',id=>{const v=V[id],p=P[v.productId];if(ON&&!S.ret&&stock(myLoc(),id)<=0){const o=D.locations.filter(l=>l.id!==myLoc()&&stock(l.id,id)>0).map(l=>l.name);toast('الصنف ده مش متاح في «'+lname(myLoc())+'»'+(o.length?'. موجود في: '+o.join('، ')+'. غيّر الفرع من فوق':''),1);return}const pr=S.ret?null:promoOf(v.productId);S.cart.push({id,qty:S.ret?-1:1,price:pr?pr.price:p.price,orig:pr?pr.price:p.price,promo:pr?pr.name:null,defect:false});draw()});
