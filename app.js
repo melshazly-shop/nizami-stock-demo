@@ -84,7 +84,7 @@ function licWire(){const cp=$('#cp'),act=$('#act');if(cp)cp.onclick=()=>{const v
     try{const r=await fetch('/api/activate',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:c})});const j=await r.json();
       if(!r.ok)throw new Error(j.error||'الكود غلط');S.lic=j;S.locked=0;toast('تم التفعيل');setTimeout(()=>location.reload(),600)}
     catch(e){const m=$('#licm');if(m){m.textContent=e.message;m.style.color='var(--red)'}act.disabled=false}}}
-function lockScreen(a){const L=S.lic||{},why=L.reason==='trial_over'?'التجربة خلصت':(L.reason==='expired'?'الاشتراك خلص':'النظام مقفول');
+function lockScreen(a){const L=S.lic||{},why=L.reason==='trial_over'?'التجربة خلصت':(L.reason==='expired'?'الاشتراك خلص':(L.reason==='moved'?'النظام ده اتنقل من جهاز تاني':'النظام مقفول'));
   a.innerHTML='<div class="login"><div class="logo">نظامي ستوك</div><div class="card"><h3 style="margin:0 0 8px">'+why+'</h3><p class="mute" style="font-size:14px;margin:0 0 10px">ابعت «رقم التركيب» اللي تحت للمطوّر، وهيوصلك كود تفعيل. الصق الكود واضغط تفعيل.</p>'+licBox('lock','تفعيل')+'</div></div>';licWire()}
 function login(a){a.innerHTML='<div class="login"><div class="logo">نظامي ستوك</div><div class="card"><div style="margin-bottom:10px"><input id="lu" placeholder="اسم المستخدم" value="owner"></div><div style="margin-bottom:12px"><input id="lp" type="password" inputmode="numeric" placeholder="الرقم السري"></div><button class="btn big" id="lg">دخول</button><p class="mute" style="font-size:13px">تجريبي: owner / manager / cashier والرقم 1234</p></div></div>';
   if(S.locked)a.insertAdjacentHTML('beforeend','<p style="text-align:center;color:var(--red)">النظام مقفول، محتاج كود تفعيل</p>');
