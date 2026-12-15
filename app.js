@@ -90,30 +90,51 @@ function login(a){a.innerHTML='<div class="login"><div class="logo">نظامي �
   if(S.locked)a.insertAdjacentHTML('beforeend','<p style="text-align:center;color:var(--red)">النظام مقفول، محتاج كود تفعيل</p>');
   const go=async()=>{try{const j=await api('/api/login',{username:$('#lu').value.trim(),pin:$('#lp').value});token=j.token;localStorage.ntok=token;await boot()}catch(e){toast(e.message,1)}};$('#lg').onclick=go;$('#lp').onkeydown=e=>{if(e.key==='Enter')go()}}
 const VIEWS={};
-VIEWS.invlog=m=>{S.il=S.il||{from:'',to:'',loc:'',user:'',pay:'',kind:'',q:''};
+VIEWS.invlog=m=>{S.il=S.il||{from:'',to:'',loc:'',user:'',pay:'',kind:'',q:'',tf:'',tto:'',amt:''};
   const f=S.il,locOpts=(D.allLocations||D.locations).map(l=>'<option value="'+l.id+'"'+(f.loc===l.id?' selected':'')+'>'+esc(l.name)+'</option>').join('');
   m.innerHTML=head('سجل الفواتير','<button class="btn ghost sm" id="ilx">تصدير Excel</button>')
    +'<div class="card"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end">'
    +'<div class="f" style="min-width:140px"><label>من تاريخ</label><input id="ilf" type="date" value="'+esc(f.from)+'"></div>'
    +'<div class="f" style="min-width:140px"><label>لتاريخ</label><input id="ilt" type="date" value="'+esc(f.to)+'"></div>'
-   +'<div class="f" style="min-width:140px"><label>الفرع</label><select id="ill"><option value="">كل الفروع</option>'+locOpts+'</select></div>'
-   +'<div class="f" style="min-width:140px"><label>الكاشير</label><select id="ilu"><option value="">الكل</option>'+((D.users||[]).map(u=>'<option value="'+u.id+'"'+(f.user===u.id?' selected':'')+'>'+esc(u.name)+'</option>').join('')||'')+'</select></div>'
-   +'<div class="f" style="min-width:130px"><label>طريقة الدفع</label><select id="ilp"><option value="">الكل</option>'+[['cash','كاش'],['wallet','محفظة'],['instapay','إنستا باي'],['credit','آجل']].map(p=>'<option value="'+p[0]+'"'+(f.pay===p[0]?' selected':'')+'>'+p[1]+'</option>').join('')+'</select></div>'
-   +'<div class="f" style="min-width:130px"><label>النوع</label><select id="ilk"><option value="">الكل</option><option value="sale"'+(f.kind==='sale'?' selected':'')+'>فاتورة</option><option value="ret"'+(f.kind==='ret'?' selected':'')+'>مرتجع</option></select></div>'
-   +'<div class="f" style="min-width:150px"><label>رقم الفاتورة</label><input id="ilq" value="'+esc(f.q)+'" inputmode="numeric"></div>'
-   +'<button class="btn gold" id="ilgo">عرض</button></div></div>'
+   +'<div class="f" style="min-width:125px"><label>من الساعة</label><input id="iltf" type="time" value="'+esc(f.tf)+'"></div>'
+   +'<div class="f" style="min-width:125px"><label>للساعة</label><input id="iltto" type="time" value="'+esc(f.tto)+'"></div>'
+   +'<div class="f" style="min-width:130px"><label>الفرع</label><select id="ill"><option value="">كل الفروع</option>'+locOpts+'</select></div>'
+   +'<div class="f" style="min-width:130px"><label>الكاشير</label><select id="ilu"><option value="">الكل</option>'+((D.users||[]).map(u=>'<option value="'+u.id+'"'+(f.user===u.id?' selected':'')+'>'+esc(u.name)+'</option>').join('')||'')+'</select></div>'
+   +'<div class="f" style="min-width:120px"><label>طريقة الدفع</label><select id="ilp"><option value="">الكل</option>'+[['cash','كاش'],['wallet','محفظة'],['instapay','إنستا باي'],['credit','آجل']].map(p=>'<option value="'+p[0]+'"'+(f.pay===p[0]?' selected':'')+'>'+p[1]+'</option>').join('')+'</select></div>'
+   +'<div class="f" style="min-width:120px"><label>النوع</label><select id="ilk"><option value="">الكل</option><option value="sale"'+(f.kind==='sale'?' selected':'')+'>فاتورة</option><option value="ret"'+(f.kind==='ret'?' selected':'')+'>مرتجع</option></select></div>'
+   +'<div class="f" style="min-width:130px"><label>رقم الفاتورة</label><input id="ilq" value="'+esc(f.q)+'" inputmode="numeric"></div>'
+   +'<div class="f" style="min-width:185px"><label>الإجمالي (ج.م)</label><input id="ila" inputmode="decimal" placeholder="250 أو 200-300" value="'+esc(f.amt)+'"></div>'
+   +'<button class="btn gold" id="ilgo">عرض</button><button class="btn ghost" id="ilclr">مسح الفلاتر</button></div>'
+   +'<p class="mute" style="font-size:12px;margin:8px 0 0">المبلغ: اكتبه بالظبط (مثال 250)، أو من-لحد (مثال 200-300). الوقت بيتقارن بساعة الجهاز.</p></div>'
    +'<div class="card tw" id="iltb">جاري التحميل…</div>';
+  const toMin=v=>{if(!v)return null;const p=String(v).split(':');const h=+p[0],mi=+p[1];if(!isFinite(h)||!isFinite(mi))return null;return h*60+mi};
+  const amtParse=v=>{let s=String(v||'').trim();if(!s)return{};
+    s=s.replace(/[\u0660-\u0669]/g,d=>String(d.charCodeAt(0)-0x0660)).replace(/\u066B/g,'.').replace(/,/g,'').replace(/\s+/g,'');
+    const rg=s.match(/^(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)$/);
+    if(rg){const a=+rg[1],b=+rg[2];return{min:Math.min(a,b),max:Math.max(a,b)}}
+    if(!/^-?\d+(?:\.\d+)?$/.test(s))return{bad:1};
+    const n=+s;return{min:n-0.005,max:n+0.005}};
   const draw=async()=>{try{
-    const r=await op('invoiceLog',{from:f.from?new Date(f.from+'T00:00:00').toISOString():'',to:f.to?new Date(f.to+'T23:59:59').toISOString():'',loc:f.loc,user:f.user,pay:f.pay,kind:f.kind,q:f.q,limit:300},false);
+    const am=amtParse(f.amt);
+    if(am.bad){$('#iltb').innerHTML='<p class="mute">صيغة المبلغ مش مفهومة. اكتب رقم زي 250، أو من-لحد زي 200-300.</p>';return}
+    const tfm=toMin(f.tf),tto=toMin(f.tto);
+    const r=await op('invoiceLog',{from:f.from?new Date(f.from+'T00:00:00').toISOString():'',to:f.to?new Date(f.to+'T23:59:59').toISOString():'',
+      tFrom:tfm==null?'':tfm,tTo:tto==null?'':tto,tz:-new Date().getTimezoneOffset(),
+      totMin:am.min==null?'':am.min,totMax:am.max==null?'':am.max,
+      loc:f.loc,user:f.user,pay:f.pay,kind:f.kind,q:f.q,limit:300},false);
     S.ilr=r;
-    $('#iltb').innerHTML=r.length?'<table><tr><th>رقم</th><th>التاريخ</th><th>الوقت</th><th>الفرع</th><th>الكاشير</th><th>أصناف</th><th>الإجمالي</th><th>الدفع</th><th>الحالة</th></tr>'
+    const sum=r.reduce((t,x)=>t+(+x.total||0),0);
+    const bar=r.length?('<p style="font-size:13px;margin:0 0 8px">عدد الفواتير: <b>'+r.length+'</b> · إجمالي المبالغ: <b class="num">'+fmt(sum)+'</b> ج.م'+(r.length>=300?' <span class="mute">(النتائج مقطوعة عند ٣٠٠ — ضيّق البحث)</span>':'')+'</p>'):'';
+    $('#iltb').innerHTML=bar+(r.length?'<table><tr><th>رقم</th><th>التاريخ</th><th>الوقت</th><th>الفرع</th><th>الكاشير</th><th>أصناف</th><th>الإجمالي</th><th>الدفع</th><th>الحالة</th></tr>'
       +r.map(x=>'<tr data-il="'+x.id+'" style="cursor:pointer"><td class="num">'+x.no+'</td><td>'+dd(x.ts)+'</td><td class="num">'+tt(x.ts)+'</td><td>'+esc(x.locName||'')+'</td><td>'+esc(x.user||'')+'</td><td class="num">'+x.items+'</td><td class="num">'+fmt(x.total)+'</td><td>'+(({cash:'كاش',wallet:'محفظة',instapay:'إنستا باي',credit:'آجل'})[x.pay]||x.pay||'')+'</td><td>'+({return:'<span class="tag r">مرتجعة</span>',offline:'<span class="tag y">أوفلاين اترفعت</span>'}[x.status]||'<span class="tag">عادية</span>')+'</td></tr>').join('')+'</table>'
-      :'<p class="mute">مفيش فواتير في الفترة دي.</p>';
+      :'<p class="mute">مفيش فواتير بالمواصفات دي.</p>');
     $('#iltb').querySelectorAll('[data-il]').forEach(tr=>tr.onclick=()=>invDetail(tr.dataset.il));
   }catch(e){$('#iltb').textContent=e.message||'محتاج اتصال'}};
-  const wire=()=>{f.from=$('#ilf').value;f.to=$('#ilt').value;f.loc=$('#ill').value;f.user=$('#ilu').value;f.pay=$('#ilp').value;f.kind=$('#ilk').value;f.q=$('#ilq').value;draw()};
-  ['#ilf','#ilt','#ill','#ilu','#ilp','#ilk'].forEach(s2=>$(s2).onchange=wire);
-  $('#ilq').onkeydown=e=>{if(e.key==='Enter')wire()};$('#ilgo').onclick=wire;
+  const wire=()=>{f.from=$('#ilf').value;f.to=$('#ilt').value;f.tf=$('#iltf').value;f.tto=$('#iltto').value;f.loc=$('#ill').value;f.user=$('#ilu').value;f.pay=$('#ilp').value;f.kind=$('#ilk').value;f.q=$('#ilq').value;f.amt=$('#ila').value;draw()};
+  ['#ilf','#ilt','#iltf','#iltto','#ill','#ilu','#ilp','#ilk'].forEach(s2=>$(s2).onchange=wire);
+  ['#ilq','#ila'].forEach(s2=>$(s2).onkeydown=e=>{if(e.key==='Enter')wire()});
+  $('#ilgo').onclick=wire;
+  $('#ilclr').onclick=()=>{S.il={from:'',to:'',loc:'',user:'',pay:'',kind:'',q:'',tf:'',tto:'',amt:''};render()};
   $('#ilx').onclick=()=>{const r=S.ilr||[];if(!r.length){toast('مفيش حاجة تتصدر',1);return}
     const rows=[['رقم','التاريخ','الوقت','الفرع','الكاشير','أصناف','الإجمالي','الدفع','الحالة'],...r.map(x=>[x.no,dd(x.ts),tt(x.ts),x.locName||'',x.user||'',x.items,x.total,x.pay,({return:'مرتجعة',offline:'أوفلاين اترفعت'}[x.status]||'عادية')])];
     download('سجل-الفواتير-'+new Date().toISOString().slice(0,10)+'.csv',csvOut(rows));toast('تم التصدير ✓')};
