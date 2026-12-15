@@ -118,6 +118,8 @@ VIEWS.invlog=m=>{S.il=S.il||{from:'',to:'',loc:'',user:'',pay:'',kind:'',q:'',tf
     const am=amtParse(f.amt);
     if(am.bad){$('#iltb').innerHTML='<p class="mute">صيغة المبلغ مش مفهومة. اكتب رقم زي 250، أو من-لحد زي 200-300.</p>';return}
     const tfm=toMin(f.tf),tto=toMin(f.tto);
+    if(!$('#iltb'))return;
+    $('#iltb').innerHTML='<p class="mute">جاري البحث…</p>';
     const r=await op('invoiceLog',{from:f.from?new Date(f.from+'T00:00:00').toISOString():'',to:f.to?new Date(f.to+'T23:59:59').toISOString():'',
       tFrom:tfm==null?'':tfm,tTo:tto==null?'':tto,tz:-new Date().getTimezoneOffset(),
       totMin:am.min==null?'':am.min,totMax:am.max==null?'':am.max,
