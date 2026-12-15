@@ -514,8 +514,9 @@ function make(file){
     enq('shift_close',s.id,location,{id:s.id,loc:location,user:u.id,ts:now(),counted:c,expected:t.expected,diff:Math.round((c-t.expected)*100)/100},u.id);
     log(u,'تقفيل وردية',location+' فرق '+(c-t.expected));return{id:s.id,ok:1}});
   api.shiftX=(u,{location})=>{location=location||u.location_id;const s=api.currentShift(u,{location});if(!s)err('مفيش وردية مفتوحة');const t=shiftTotals(s);
-    if(u.role==='cashier')return{opened_at:s.opened_at,invoices:t.invoices,returns_n:t.returns_n};
-    return{opened_at:s.opened_at,opening:s.opening,...t}};
+    const zz=v=>v==null?0:v;
+    if(u.role==='cashier')return{opened_at:s.opened_at,invoices:zz(t.invoices),returns_n:zz(t.returns_n)};
+    return{opened_at:s.opened_at,opening:s.opening,...t,invoices:zz(t.invoices),returns_n:zz(t.returns_n)}};
   api.shifts=(u,{location,limit})=>{need(u,'manager');let w='1=1';const a=[];if(u.role!=='owner'&&u.location_id){w+=' AND s.location_id=?';a.push(u.location_id)}if(location){w+=' AND s.location_id=?';a.push(location)}
     return q(`SELECT s.*,us.name user,l.name loc FROM shifts s LEFT JOIN users us ON us.id=s.user_id LEFT JOIN locations l ON l.id=s.location_id WHERE ${w} ORDER BY s.opened_at DESC LIMIT ?`,...a,+(limit||100)).map(s=>s.status==='open'?{...s,...shiftTotals(s),counted:undefined,diff:undefined}:s)};
   api.addLocation=(u,{name,type})=>tx(()=>{need(u,'owner');name=String(name||'').trim();if(!name)err('اكتب اسم المكان');if(!['branch','warehouse'].includes(type))err('النوع غلط');if(one('SELECT 1 x FROM locations WHERE name=?',name))err('المكان موجود');const id=uid();run('INSERT INTO locations(id,name,type) VALUES(?,?,?)',id,name,type);log(u,'مكان جديد',name);return{id}});
