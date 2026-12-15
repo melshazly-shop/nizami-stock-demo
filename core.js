@@ -290,7 +290,7 @@ function make(file){
   api.dupInvoice=(u,{supplier,amount,days})=>{need(u,'manager');const a=+amount||0;if(!supplier||!(a>0))return null;
     const since=new Date(Date.now()-(+days||7)*864e5).toISOString();
     return one("SELECT id,ts,ref,amount FROM supplier_txn WHERE supplier_id=? AND kind='invoice' AND ts>=? AND ABS(amount-?)<0.01 ORDER BY ts DESC LIMIT 1",supplier,since,a)||null};
-  api.invoiceLog=(u,{from,to,loc,user,pay,kind,qtext,limit})=>{need(u,'manager');
+  api.invoiceLog=(u,{from,to,loc,user,pay,kind,qtext,limit,tFrom,tTo,tz,totMin,totMax})=>{need(u,'manager');
     let w="1=1";const a=[];
     if(from){w+=' AND s.ts>=?';a.push(String(from))}
     if(to){w+=' AND s.ts<=?';a.push(String(to))}
@@ -299,6 +299,19 @@ function make(file){
     if(pay){w+=' AND s.pay=?';a.push(pay)}
     if(kind==='ret')w+=' AND s.total<0';else if(kind==='sale')w+=' AND s.total>=0';
     if(qtext){w+=' AND CAST(s.no AS TEXT) LIKE ?';a.push('%'+String(qtext).trim()+'%')}
+    const num=v=>{if(v==null||v==='')return null;const n=+v;return isFinite(n)?n:null};
+    const t1=num(tFrom),t2=num(tTo);
+    if(t1!=null||t2!=null){
+      const off=Math.round(num(tz)||0),mod=(off>=0?'+':'')+off+' minutes';
+      const m="(CAST(strftime('%H',s.ts,?) AS INTEGER)*60+CAST(strftime('%M',s.ts,?) AS INTEGER))";
+      const lo=Math.max(0,Math.min(1439,t1==null?0:Math.round(t1)));
+      const hi=Math.max(0,Math.min(1439,t2==null?1439:Math.round(t2)));
+      if(lo<=hi){w+=' AND '+m+' BETWEEN ? AND ?';a.push(mod,mod,lo,hi)}
+      else{w+=' AND ('+m+'>=? OR '+m+'<=?)';a.push(mod,mod,lo,mod,mod,hi)}
+    }
+    const mn=num(totMin),mx=num(totMax);
+    if(mn!=null){w+=' AND s.total>=?';a.push(mn)}
+    if(mx!=null){w+=' AND s.total<=?';a.push(mx)}
     const rows=q(`SELECT s.id,s.no,s.ts,s.total,s.discount,s.paid,s.pay,s.offline,s.location_id loc,s.user_id uid,us.name user,
       (SELECT COUNT(*) FROM sale_lines l WHERE l.sale_id=s.id) items,
       (SELECT COALESCE(SUM(l.qty),0) FROM sale_lines l WHERE l.sale_id=s.id) qty
