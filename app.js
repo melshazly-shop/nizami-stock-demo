@@ -36,7 +36,7 @@ addEventListener('online',()=>{ON=true;badg();trySync();try{syncPunches(1)}catch
 let V={},P={};const idx=()=>{V={};P={};D.products.forEach(p=>P[p.id]=p);D.variants.forEach(v=>V[v.id]=v)};
 const stock=(l,v)=>D.stock[l+'|'+v]||0,vname=id=>{const v=V[id];return v?P[v.productId].name:'؟'};
 const isMgr=()=>D.me.role!=='cashier',isOwner=()=>D.me.role==='owner';
-const CASH_VIEWS=['pos'],canView=v=>isMgr()||CASH_VIEWS.includes(v);
+const CASH_VIEWS=['home','pos'],canView=v=>isMgr()||CASH_VIEWS.includes(v);
 const myLoc=()=>{if(!LOC){try{const x=localStorage.nzloc;if(x&&D.locations.some(l=>l.id===x))LOC=x}catch(e){}}return LOC||D.me.location||D.locations.find(l=>l.type==='branch').id};const _unused=()=>D.locations.find(l=>l.type==='branch').id;
 const lname=id=>((D.allLocations.length?D.allLocations:D.locations).find(l=>l.id===id)||{}).name||'';
 function locSel(id,all){const L=all&&D.allLocations.length?D.allLocations:D.locations;return L.length>1?'<select id="'+id+'">'+L.map(l=>'<option value="'+l.id+'"'+(l.id===myLoc()?' selected':'')+'>'+esc(l.name)+'</option>').join('')+'</select>':''}
