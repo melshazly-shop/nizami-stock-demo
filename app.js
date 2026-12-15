@@ -44,7 +44,7 @@ function locSel(id,all){const L=all&&D.allLocations.length?D.allLocations:D.loca
 function picker(id,onPick,opts={}){const el=$('#'+id);el.innerHTML='<input placeholder="امسح الباركود أو اكتب اسم الصنف أو كود القطعة" autocomplete="off"><div class="res" style="display:none"></div>';
   const inp=el.querySelector('input'),res=el.querySelector('.res'),pcode=v=>((P[v.productId]||{}).code||'');
   const show=q=>{q=q.trim().toLowerCase();if(!q){res.style.display='none';return[]}
-    const m=D.variants.filter(v=>v.barcode===q||(vname(v.id)).toLowerCase().includes(q)||v.barcode.includes(q)||pcode(v).toLowerCase().includes(q)).slice(0,30);
+    const m=D.variants.filter(v=>!(P[v.productId]||{}).archived).filter(v=>v.barcode===q||(vname(v.id)).toLowerCase().includes(q)||v.barcode.includes(q)||pcode(v).toLowerCase().includes(q)).slice(0,30);
     res.style.display=m.length?'block':'none';res.innerHTML=m.map(v=>'<div data-id="'+v.id+'"><b>'+esc(vname(v.id))+'</b><span class="mute num">'+(pcode(v)?esc(pcode(v))+' · ':'')+(opts.noStock?'':'متاح '+stock(opts.loc?opts.loc():myLoc(),v.id))+'</span></div>').join('');return m};
   inp.oninput=()=>{const v=inp.value.trim();if(v){const ex=D.variants.filter(x=>x.barcode===v),longer=D.variants.some(x=>x.barcode!==v&&x.barcode.indexOf(v)===0);if(ex.length===1&&!longer){inp.value='';res.style.display='none';onPick(ex[0].id);return}}show(inp.value)};
   inp.onkeydown=e=>{if(e.key!=='Enter')return;e.preventDefault();const q=inp.value.trim();if(!q)return;
@@ -449,11 +449,23 @@ function locModal(x){const isNew=!x;x=x||{name:'',type:'branch',active:1};
 boot();
 
 // ---------- Items add/edit ----------
-VIEWS.items=m=>{m.innerHTML=head('الأصناف','<button class="btn ghost sm" id="exp">تصدير Excel</button> <button class="btn ghost sm" id="imp">استيراد Excel</button> <button class="btn gold sm" id="add">+ صنف جديد</button>')+'<div class="card"><input id="q" placeholder="ابحث بالاسم أو كود القطعة أو الباركود" value="'+esc(S.iq||'')+'" style="margin-bottom:10px"><div class="tw" id="tb"></div></div>';
-  $('#add').onclick=()=>itemModal();$('#exp').onclick=exportItems;$('#imp').onclick=importModal;$('#q').oninput=e=>{S.iq=e.target.value;draw()};draw();
+function archiveAsk(id){op('archiveItem',{id,archived:1},false).then(r=>{
+  if(r&&r.needConfirm){if(!confirm('الصنف «'+r.name+'» عليه '+r.moves+' حركة ورصيد '+r.stock+'. هيختفي من البيع بس تاريخه هيفضل زي ما هو. تأرشفه؟'))return;
+    return op('archiveItem',{id,archived:1,confirm:1},false).then(()=>{toast('اتأرشف');render()})}
+  toast('اتأرشف');render()}).catch(e=>toast(e.message||'مش قادر',1))}
+VIEWS.archived=m=>{m.innerHTML=head('الأصناف المؤرشفة','<button class="btn ghost sm" id="bk2">رجوع</button>')+'<div class="card tw" id="atb">جاري التحميل…</div>';
+  $('#bk2').onclick=()=>{view='items';render()};
+  const draw=()=>op('archivedItems',{},false).then(r=>{
+    $('#atb').innerHTML=r.length?'<table><tr><th>كود القطعة</th><th>اسم الصنف</th><th>الوحدة</th><th>السعر</th><th></th></tr>'+r.map(p=>'<tr><td class="num">'+esc(p.code||'—')+'</td><td>'+esc(p.name)+'</td><td>'+esc(p.unit||'—')+'</td><td class="num">'+fmt(p.price)+'</td><td><button class="btn sm gold" data-un="'+p.id+'">إرجاع للبيع</button></td></tr>').join('')+'</table>':'<p class="mute">مفيش أصناف مؤرشفة.</p>';
+    $('#atb').querySelectorAll('[data-un]').forEach(b=>b.onclick=()=>{if(!confirm('يرجع للبيع تاني؟'))return;
+      op('archiveItem',{id:b.dataset.un,archived:0},false).then(()=>{toast('رجع للبيع');draw()}).catch(e=>toast(e.message||'',1))})}).catch(e=>{$('#atb').textContent=e.message||'محتاج اتصال'});
+  draw()};
+VIEWS.items=m=>{m.innerHTML=head('الأصناف','<button class="btn ghost sm" id="exp">تصدير Excel</button> <button class="btn ghost sm" id="imp">استيراد Excel</button> <button class="btn gold sm" id="add">+ صنف جديد</button>'+(isOwner()?'<button class="btn ghost sm" id="arh">المؤرشفة</button>':'')+'')+'<div class="card"><input id="q" placeholder="ابحث بالاسم أو كود القطعة أو الباركود" value="'+esc(S.iq||'')+'" style="margin-bottom:10px"><div class="tw" id="tb"></div></div>';
+  $('#add').onclick=()=>itemModal();$('#exp').onclick=exportItems;$('#imp').onclick=importModal;if($('#arh'))$('#arh').onclick=()=>{view='archived';render()};$('#q').oninput=e=>{S.iq=e.target.value;draw()};draw();
   function draw(){const t=(S.iq||'').toLowerCase();const bp={};D.variants.forEach(v=>(bp[v.productId]=bp[v.productId]||[]).push(v));
-    const r=D.products.filter(p=>!t||(p.name+' '+(p.code||'')+' '+(bp[p.id]||[]).map(v=>v.barcode).join(' ')).toLowerCase().includes(t)).slice(0,200);
-    $('#tb').innerHTML='<table><tr><th>كود القطعة</th><th>اسم الصنف</th><th>الوحدة</th><th>السعر</th><th>الباركود</th><th></th></tr>'+r.map(p=>{const v=(bp[p.id]||[])[0]||{};return '<tr><td class="num">'+esc(p.code||'—')+'</td><td>'+esc(p.name)+'</td><td>'+esc(p.unit||'—')+'</td><td class="num">'+fmt(p.price)+'</td><td class="num">'+esc(v.barcode||'—')+'</td><td><button class="btn sm ghost" data-e="'+p.id+'">تعديل</button></td></tr>'}).join('')+'</table>';
+    const r=D.products.filter(p=>!p.archived).filter(p=>!t||(p.name+' '+(p.code||'')+' '+(bp[p.id]||[]).map(v=>v.barcode).join(' ')).toLowerCase().includes(t)).slice(0,200);
+    $('#tb').innerHTML='<table><tr><th>كود القطعة</th><th>اسم الصنف</th><th>الوحدة</th><th>السعر</th><th>الباركود</th><th></th></tr>'+r.map(p=>{const v=(bp[p.id]||[])[0]||{};return '<tr><td class="num">'+esc(p.code||'—')+'</td><td>'+esc(p.name)+'</td><td>'+esc(p.unit||'—')+'</td><td class="num">'+fmt(p.price)+'</td><td class="num">'+esc(v.barcode||'—')+'</td><td><button class="btn sm ghost" data-e="'+p.id+'">تعديل</button>'+(isMgr()?' <button class="btn sm red" data-ar="'+p.id+'">أرشفة</button>':'')+'</td></tr>'}).join('')+'</table>';
+    $('#tb').querySelectorAll('[data-ar]').forEach(b=>b.onclick=()=>archiveAsk(b.dataset.ar));
     $('#tb').querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>itemModal(b.dataset.e))}};
 function itemModal(pid){const p=pid?P[pid]:{name:'',code:'',unit:'',category:'',price:'',cost:'',supplier_id:''};const v=pid?(D.variants.filter(x=>x.productId===pid)[0]||{}):{barcode:'',minQty:2};
   const sup='<select id="isu"><option value="">-</option>'+D.suppliers.map(s=>'<option value="'+s.id+'"'+(s.id===p.supplier_id?' selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select>';
