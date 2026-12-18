@@ -1,0 +1,38 @@
+name: keep demo awake
+on:
+  schedule:
+    - cron: '*/10 6-20 * * *'
+  workflow_dispatch:
+concurrency:
+  group: keepwarm
+  cancel-in-progress: false
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Cairo hour gate
+        id: gate
+        run: |
+          H=$(TZ=Africa/Cairo date +%H)
+          echo "cairo hour: $H"
+          if [ "$H" -ge 10 ] && [ "$H" -le 22 ]; then
+            echo "go=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=no" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Wake the demo
+        if: steps.gate.outputs.go == 'yes'
+        run: |
+          url=https://nizami-stock-demo.onrender.com/api/license
+          for i in $(seq 1 10); do
+            code=$(curl -s -o /tmp/b -w '%{http_code}' --max-time 90 "$url" || echo 000)
+            echo "try $i -> $code"
+            if [ "$code" = "200" ] && grep -q installId /tmp/b; then
+              echo "demo is awake"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "demo did not answer in time"
+          exit 1
