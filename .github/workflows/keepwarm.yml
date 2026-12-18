@@ -24,11 +24,11 @@ jobs:
       - name: Wake the demo
         if: steps.gate.outputs.go == 'yes'
         run: |
-          url=https://nizami-stock-demo.onrender.com/api/license
+          url=https://nizami-stock-demo.onrender.com/
           for i in $(seq 1 10); do
-            code=$(curl -s -o /tmp/b -w '%{http_code}' --max-time 90 "$url" || echo 000)
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 "$url" || echo 000)
             echo "try $i -> $code"
-            if [ "$code" = "200" ] && grep -q installId /tmp/b; then
+            if [ "$code" = "200" ]; then
               echo "demo is awake"
               exit 0
             fi
