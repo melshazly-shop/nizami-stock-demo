@@ -78,3 +78,10 @@ http.createServer((req,res)=>{
       if(req.url==='/api/syncSales'){const out=[];for(const s of j.sales||[]){try{const r=C.sale(u,{...s,off:1});out.push({cuid:s.cuid,ok:1,no:r.no,dup:r.dup?1:0})}catch(e){out.push({cuid:s.cuid,ok:0,error:e.user?e.message:'خطأ'})}}return send(200,{results:out,data:view(u)})}
       send(404,{error:'?'})}catch(e){if(e.user)return send(400,{error:e.message,need:e.need});console.error(e);send(500,{error:'خطأ في السيستم'})}})
 }).listen(PORT,()=>console.log('نظامي ستوك on',PORT));
+
+// keep the free-tier demo awake while the shop is open (Cairo 10:00-22:50)
+if(PUBLIC){const SELF=(process.env.RENDER_EXTERNAL_URL||'').replace(/\/$/,'');
+ if(SELF){const cairoHour=()=>{try{return Number(new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',hourCycle:'h23'}).format(new Date()))}catch(e){return -1}};
+  const beat=()=>{try{const h=cairoHour();if(h<10||h>22)return;const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
+   fetch(SELF+'/',{signal:c.signal}).then(r=>console.log('self ping',r.status)).catch(e=>console.log('self ping fail',e.message)).finally(()=>clearTimeout(t))}catch(e){}};
+  console.log('self keep-warm on',SELF);setTimeout(beat,120000);setInterval(beat,600000)}}
