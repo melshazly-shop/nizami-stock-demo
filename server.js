@@ -37,6 +37,7 @@ function view(u){const locs=visibleLocs(u);const stock={};
   return{me:{id:u.id,name:u.name,role:u.role,location:u.location_id,employee_id:u.employee_id||null},locations:locs,allLocations:u.role==='cashier'?[]:allLocs,
    products:C.q('SELECT id,name,code,category,price,supplier_id,cost,unit,COALESCE(archived,0) archived FROM products').map(p=>u.role==='cashier'?{...p,cost:undefined}:p),
    variants:C.q('SELECT id,product_id productId,size,color,barcode,min_qty minQty FROM variants'),suppliers:u.role==='cashier'?[]:C.q('SELECT id,name,kind FROM suppliers'),customers:C.q('SELECT id,name,phone FROM customers WHERE active=1 ORDER BY name'),
+   sellers:C.q('SELECT e.id,e.name,e.location_id loc FROM employees e WHERE e.active=1 ORDER BY e.name'),
    pending:u.role==='cashier'?0:C.incoming(u).filter(t=>t.canRecv).length,pendingDocs:u.role==='cashier'?0:((C.one("SELECT COUNT(*) n FROM outbox WHERE status='pending'")||{}).n||0),stock,settings:Object.fromEntries(C.q('SELECT k,v FROM settings').map(r=>[r.k,r.v])),lic:LIC.status(),
    users:u.role==='cashier'?undefined:C.q('SELECT id,name,role FROM users WHERE active=1 ORDER BY name'),
    build:BUILD,publicMode:PUBLIC,nextNo:C.nextInvNo(),promos:C.q("SELECT id,name,pct,from_d,to_d,category FROM promos WHERE active=1"),
