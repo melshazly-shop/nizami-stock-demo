@@ -40,6 +40,9 @@ function open(file){
   try{db.exec("ALTER TABLE pay_items ADD COLUMN date TEXT")}catch(e){}
   try{db.exec("ALTER TABLE locations ADD COLUMN off_day INTEGER")}catch(e){}
   try{db.exec("UPDATE employees SET base=salary WHERE base IS NULL AND salary IS NOT NULL AND salary>0")}catch(e){}
+  try{db.exec("ALTER TABLE sales ADD COLUMN seller_id TEXT")}catch(e){}
+  try{db.exec("ALTER TABLE sales ADD COLUMN seller TEXT")}catch(e){}
+  try{db.exec("UPDATE sales SET seller=(SELECT name FROM users WHERE users.id=sales.user_id) WHERE seller IS NULL OR seller=''")}catch(e){}
   try{db.exec("CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,name TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN('cash','bank')),opening REAL DEFAULT 0,location_id TEXT,active INT DEFAULT 1,ts TEXT)")}catch(e){}
   try{db.exec("CREATE TABLE IF NOT EXISTS acc_moves(id TEXT PRIMARY KEY,ts TEXT,acc_id TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN('in','out')),amount REAL NOT NULL,ref_kind TEXT,ref_id TEXT,note TEXT,user_id TEXT)")}catch(e){}
   try{db.exec("CREATE INDEX IF NOT EXISTS am_acc ON acc_moves(acc_id,ts)")}catch(e){}
@@ -110,10 +113,13 @@ function make(file){
     enq('receipt',id,location,{id,no,ts:now(),loc:location,user:u.id,supplier:supplier||null,items:items.map(i=>({variantId:i.variantId,qty:+i.qty,defect:+i.defect||0,cost:i.cost}))},u.id);
     log(u,'استلام بضاعة','إذن '+no);return{id,no}});
 
-  api.sale=(u,{location,items,discount,pay,paid,cuid,cno,date,off,refSale,customer})=>tx(()=>{
+  api.sale=(u,{location,items,discount,pay,paid,cuid,cno,date,off,refSale,customer,sellerId})=>tx(()=>{
     location=location||u.location_id;loc(location);if(!canSee(u,location))err('مش مسموح بالفرع ده');
     if(cuid){const d=one('SELECT id,no FROM sales WHERE cuid=?',cuid);if(d)return{...d,dup:1}}
     if(!items||!items.length)err('الفاتورة فاضية');
+    const _sl=sellerId?one('SELECT id,name FROM employees WHERE id=? AND active=1',sellerId):null;
+    if(sellerId&&!_sl)err('البائع مش في قائمة الموظفين');
+    const _sellerName=_sl?_sl.name:u.name,_sellerId=_sl?_sl.id:null;
     let sub=0;const lines=[];const cum={},edits=[];
     for(const it of items){const v=variant(it.variantId),p=one('SELECT * FROM products WHERE id=?',v.product_id);const qn=+it.qty;if(!qn)continue;
       const price=it.price!=null?+it.price:p.price;
@@ -127,7 +133,7 @@ function make(file){
     const total=sub-disc,pd=paid==null||paid===''?(pay==='credit'?0:total):+paid;if(sub>0&&pd<total-1e-9&&pay!=='credit')err('المدفوع أقل من الإجمالي');
     if(pay==='credit'&&sub>0){if(!customer)err('اختار العميل');if(!one('SELECT 1 x FROM customers WHERE id=? AND active=1',customer))err('العميل غير موجود')}
     const id=uid(),no=next('inv');
-    run('INSERT INTO sales(id,no,cuid,ts,location_id,user_id,total,discount,paid,pay,ref_sale,offline) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',id,no,cuid||null,date||now(),location,u.id,total,disc,pd,pay||'cash',refSale||null,off?1:0);
+    run('INSERT INTO sales(id,no,cuid,ts,location_id,user_id,total,discount,paid,pay,ref_sale,offline,seller_id,seller) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,no,cuid||null,date||now(),location,u.id,total,disc,pd,pay||'cash',refSale||null,off?1:0,_sellerId,_sellerName);
     for(const e of edits)log(u,'تعديل سعر',e.n+' | من '+e.from+' إلى '+e.to+' | فاتورة '+no);
     const _cash=+pd||0;if(Math.abs(_cash)>0.005){const _ca=cashAccFor(location);if(_ca)accPost({acc:_ca.id,kind:_cash>0?'in':'out',amount:Math.abs(_cash),ref_kind:'sale',ref_id:id,note:(_cash>0?'فاتورة رقم ':'مرتجع فاتورة ')+no+(pay==='credit'&&_cash>0?' (دفعة)':''),user:u.id,ts:date||now()})}
     if(pay==='credit'&&sub>0){run("INSERT INTO cust_txn(id,ts,customer_id,kind,amount,ref,note,method,user_id,location_id) VALUES(?,?,?,'sale',?,?,?,?,?,?)",uid(),date||now(),customer,total,id,'فاتورة رقم '+no,'',u.id,location);
@@ -326,7 +332,7 @@ function make(file){
     const P=Math.min(5000,Math.max(1,Math.round(num(per)||num(limit)||50)));
     const PG=Math.max(1,Math.round(num(page)||1));
     const agg=one('SELECT COUNT(*) n,COALESCE(SUM(s.total),0) t FROM sales s WHERE '+w,...a)||{n:0,t:0};
-    const rows=q(`SELECT s.id,s.no,s.ts,s.total,s.discount,s.paid,s.pay,s.offline,s.location_id loc,s.user_id uid,us.name user,
+    const rows=q(`SELECT s.id,s.no,s.ts,s.total,s.discount,s.paid,s.pay,s.offline,s.location_id loc,s.user_id uid,us.name user,COALESCE(NULLIF(s.seller,''),us.name) seller,
       (SELECT COUNT(*) FROM sale_lines l WHERE l.sale_id=s.id) items,
       (SELECT COALESCE(SUM(l.qty),0) FROM sale_lines l WHERE l.sale_id=s.id) qty
       FROM sales s LEFT JOIN users us ON us.id=s.user_id WHERE ${w} ORDER BY s.ts DESC, s.no DESC LIMIT ? OFFSET ?`,...a,P,(PG-1)*P);
@@ -339,7 +345,7 @@ function make(file){
     const loc=one('SELECT name FROM locations WHERE id=?',s.location_id);
     const lines=q(`SELECT l.variant_id vid,l.qty,l.price,l.cost,l.defect,p.name,p.code,p.unit,v.barcode FROM sale_lines l
       LEFT JOIN variants v ON v.id=l.variant_id LEFT JOIN products p ON p.id=v.product_id WHERE l.sale_id=?`,id);
-    return{no:s.no,ts:s.ts,total:s.total,discount:s.discount,paid:s.paid,pay:s.pay,offline:s.offline,user:s.user,loc:loc?loc.name:s.location_id,locId:s.location_id,lines}};
+    return{no:s.no,ts:s.ts,total:s.total,discount:s.discount,paid:s.paid,pay:s.pay,offline:s.offline,user:s.user,seller:s.seller||s.user,loc:loc?loc.name:s.location_id,locId:s.location_id,lines}};
   api.prevInvoice=(u,{before,loc})=>{
     if(!u||!u.id)err('محتاج تسجيل الدخول');
     const lid=u.role==='cashier'?(u.location_id||'-'):(loc||u.location_id||null);
@@ -625,7 +631,11 @@ function make(file){
     const ia=[from,to];let iw='ts>=? AND ts<?';if(location&&location!=='all'){iw+=' AND location_id=?';ia.push(location)}
     const inv=one('SELECT COUNT(*) n,COALESCE(SUM(CASE WHEN total>0 THEN total ELSE 0 END),0) gross,COALESCE(SUM(CASE WHEN total<0 THEN -total ELSE 0 END),0) back FROM sales WHERE '+iw,...ia);
     const t=rows.reduce((x,r)=>({sold:x.sold+r.sold,ret:x.ret+r.ret,net:x.net+r.net,sold_amt:x.sold_amt+r.sold_amt,ret_amt:x.ret_amt+r.ret_amt,amount:x.amount+r.amount}),{sold:0,ret:0,net:0,sold_amt:0,ret_amt:0,amount:0});
-    return{rows,totals:{sold:t.sold,ret:t.ret,net:t.net,sold_amt:rnd2(t.sold_amt),ret_amt:rnd2(t.ret_amt),amount:rnd2(t.amount)},invoices:{n:+inv.n||0,gross:rnd2(inv.gross),back:rnd2(inv.back)},from,to,location:location||'all',q:term}};
+    const ba=[from,to];let bw='s.ts>=? AND s.ts<?';
+    if(location&&location!=='all'){bw+=' AND s.location_id=?';ba.push(location)}
+    const bySeller=q("SELECT COALESCE(NULLIF(s.seller,''),us.name,'غير محدد') seller,COUNT(*) n,COALESCE(SUM(CASE WHEN s.total>0 THEN s.total ELSE 0 END),0) gross,COALESCE(SUM(CASE WHEN s.total<0 THEN -s.total ELSE 0 END),0) back,COALESCE(SUM(s.total),0) net FROM sales s LEFT JOIN users us ON us.id=s.user_id WHERE "+bw+" GROUP BY 1 ORDER BY net DESC",...ba)
+      .map(r=>({seller:r.seller,n:+r.n||0,gross:rnd2(r.gross),back:rnd2(r.back),net:rnd2(r.net)}));
+    return{rows,totals:{sold:t.sold,ret:t.ret,net:t.net,sold_amt:rnd2(t.sold_amt),ret_amt:rnd2(t.ret_amt),amount:rnd2(t.amount)},invoices:{n:+inv.n||0,gross:rnd2(inv.gross),back:rnd2(inv.back)},bySeller,from,to,location:location||'all',q:term}};
   api.daySummary=(u,{from,to})=>{need(u,'owner');if(!from||!to)err('التاريخ ناقص');const r2=x=>Math.round((+x||0)*100)/100;
     const br=q("SELECT id,name FROM locations WHERE active=1 AND type='branch' ORDER BY name").map(l=>{
       const s=one("SELECT COUNT(*) n,COALESCE(SUM(total),0) t,COALESCE(SUM(CASE WHEN pay='credit' THEN total ELSE 0 END),0) cr FROM sales WHERE location_id=? AND ts>=? AND ts<? AND total>0",l.id,from,to);
