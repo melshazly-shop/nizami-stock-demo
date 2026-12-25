@@ -84,9 +84,9 @@ http.createServer((req,res)=>{
 if(PUBLIC){const SELF=(process.env.RENDER_EXTERNAL_URL||'').replace(/\/$/,'');
  if(SELF){
   const nowCairo=()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date()),o={};for(const x of p)o[x.type]=x.value;return new Date(o.year,o.month-1,o.day,o.hour,o.minute,o.second)};
-  const beat=()=>{try{const h=nowCairo().getHours();if(h<10||h>22)return;const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
+  const beat=()=>{try{const h=nowCairo().getHours();if(h<9||h>22)return;const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);
    fetch(SELF+'/',{signal:c.signal}).then(r=>console.log('self ping',r.status)).catch(e=>console.log('self ping fail',e.message)).finally(()=>clearTimeout(t))}catch(e){}};
   const plan=()=>{const c=nowCairo(),h=c.getHours();let ms=600000;
-   if(h<10||h>22){const t=new Date(c);if(h>22)t.setDate(t.getDate()+1);t.setHours(10,0,20,0);ms=Math.max(t-c,5000)}
+   if(h<9||h>22){const t=new Date(c);if(h>22)t.setDate(t.getDate()+1);t.setHours(9,0,20,0);ms=Math.max(t-c,5000)}
    setTimeout(()=>{beat();plan()},ms)};
   console.log('self keep-warm on',SELF);setTimeout(()=>{beat();plan()},120000)}}
